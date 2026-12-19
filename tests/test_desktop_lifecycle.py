@@ -38,7 +38,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
             web = Path(folder) / "web"
             web.mkdir()
             (web / "index.html").write_text(
-                "<head><title>Taskey · Travel planner</title></head>", encoding="utf8"
+                "<head><title>Taskey · Desktop agent</title></head>", encoding="utf8"
             )
             with patch.object(sys, "_MEIPASS", folder, create=True), patch("main.app", app):
                 desktop = runpy.run_path(str(Path(__file__).resolve().parents[1] / "backend/desktop.py"))
@@ -46,7 +46,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
                 desktop["launch"]()
             url = next(arg.removeprefix("--app=") for arg in launch.call_args.args[0]
                        if arg.startswith("--app="))
-            self.assertEqual(url, f"http://127.0.0.1:48732/?v={app.version}")
+            self.assertTrue(url.startswith(f"http://127.0.0.1:48732/?v={app.version}#launch="))
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url=desktop["ADDRESS"]) as client:
                 for path in (url, "/", "/index.html"):

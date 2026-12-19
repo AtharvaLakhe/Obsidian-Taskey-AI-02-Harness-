@@ -61,7 +61,8 @@ internal static class CloseTaskey
         bool complete = EnumWindows(delegate(IntPtr window, IntPtr data) {
             var title = new StringBuilder(512);
             GetWindowText(window, title, title.Capacity);
-            if (!title.ToString().Contains("Taskey · Travel planner")) return true;
+            if (!title.ToString().Contains("Taskey · Travel planner") &&
+                !title.ToString().Contains("Taskey · Desktop agent")) return true;
             int pid;
             GetWindowThreadProcessId(window, out pid);
             try
