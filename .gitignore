@@ -1,0 +1,29 @@
+# Secrets - .env holds the Olostep API key. Never commit it.
+.env
+.env.*
+!.env.example
+
+# Runtime caches: Olostep responses, geocodes, browser profile, screenshots
+.cache/
+
+# Scraped provider pages from probes (large, and third-party content)
+scripts/_*.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Graphify scratch (keep graph outputs, drop intermediates)
+graphify-out/.graphify_*
+graphify-out/cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

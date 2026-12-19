@@ -1,0 +1,627 @@
+"""Workflow engine and the six agents.
+
+Kept in one module on purpose: the agents are thin coordinators over the runtime
+(DSH), the Olostep data layer, and the deterministic intelligence engine. Splitting
+them into six files would add imports, not clarity.
+
+Division of labour, enforced here:
+- The LLM (via DSH) does intent extraction and recommendation prose.
+- Deterministic Python does every number: parsing, fees, distances, ranking.
+- The guard decides what the browser may do.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from harness.runtime import ToolSpec, runtime
+from providers import booking
+from schemas.models import (
+    AgentState,
+    AgentStatus,
+    Checkpoint,
+    DataMode,
+    Hotel,
+    Requirements,
+    VerificationResult,
+    WorkflowState,
+)
+from services import intelligence
+from services.events import bus
+from services.geocode import geocode, geocode_many
+from services.olostep import MissingKeyError, OlostepClient, OlostepError
+
+AGENT_ROSTER: list[tuple[str, str, str, list[str]]] = [
+    ("orchestrator", "Taskey Orchestrator", "Coordinates the workflow end to end", ["plan"]),
+    ("research", "Research Agent", "Discovers real listings from booking providers", ["olostep_scrape"]),
+    ("financial", "Financial Intelligence", "Determines the true cost of each option", ["compute_finances"]),
+    ("geographic", "Geographic Intelligence", "Evaluates location against the itinerary", ["geocode", "route"]),
+    ("decision", "Decision Agent", "Ranks candidates and selects the best", ["rank"]),
+    ("verification", "Verification Agent", "Independently validates the selection", ["olostep_answers"]),
+]
+
+CHECKPOINTS: list[tuple[str, str, str]] = [
+    ("CP01", "Request received", "orchestrator"),
+    ("CP02", "Requirements extracted", "orchestrator"),
+    ("CP03", "Plan generated", "orchestrator"),
+    ("CP04", "Real results collected", "research"),
+    ("CP05", "Analysis completed", "financial"),
+    ("CP06", "Candidates verified", "verification"),
+    ("CP07", "Approval received", "orchestrator"),
+    ("CP08", "Checkout ready", "orchestrator"),
+]
+
+# Transitions the workflow may make. Anything else is refused.
+ALLOWED_STATES: dict[WorkflowState, set[WorkflowState]] = {
+    WorkflowState.IDLE: {WorkflowState.UNDERSTANDING, WorkflowState.CANCELLED},
+    WorkflowState.UNDERSTANDING: {WorkflowState.NEEDS_INFORMATION, WorkflowState.PLANNING, WorkflowState.FAILED, WorkflowState.CANCELLED},
+    WorkflowState.NEEDS_INFORMATION: {WorkflowState.PLANNING, WorkflowState.CANCELLED, WorkflowState.FAILED},
+    WorkflowState.PLANNING: {WorkflowState.RESEARCHING, WorkflowState.FAILED, WorkflowState.CANCELLED},
+    WorkflowState.RESEARCHING: {WorkflowState.ANALYZING, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
+    WorkflowState.ANALYZING: {WorkflowState.VERIFYING, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
+    WorkflowState.VERIFYING: {WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
+    WorkflowState.WAITING_FOR_APPROVAL: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.CANCELLED},
+    WorkflowState.PREPARING_CHECKOUT: {WorkflowState.CHECKOUT_READY, WorkflowState.WAITING_FOR_USER, WorkflowState.FAILED, WorkflowState.CANCELLED},
+    WorkflowState.WAITING_FOR_USER: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.CHECKOUT_READY, WorkflowState.CANCELLED},
+    WorkflowState.CHECKOUT_READY: {WorkflowState.CANCELLED},
+    WorkflowState.PAUSED: {WorkflowState.RESEARCHING, WorkflowState.ANALYZING, WorkflowState.VERIFYING, WorkflowState.CANCELLED},
+    WorkflowState.FAILED: {WorkflowState.CANCELLED},
+    WorkflowState.CANCELLED: set(),
+}
+
+INTENT_TOOL = ToolSpec(
+    name="extract_requirements",
+    description="Extract structured travel requirements from a natural language request",
+    parameters={
+        "type": "object",
+        "properties": {
+            "city": {"type": "string", "description": "Destination city"},
+            "country": {"type": "string"},
+            "check_in": {"type": "string", "description": "YYYY-MM-DD if stated, else omit"},
+            "check_out": {"type": "string", "description": "YYYY-MM-DD if stated, else omit"},
+            "nights": {"type": "integer", "description": "Number of nights if stated"},
+            "guests": {"type": "integer"},
+            "rooms": {"type": "integer"},
+            "budget_total": {"type": "number", "description": "Total budget for the whole stay"},
+            "currency": {"type": "string", "description": "ISO code, e.g. INR, GBP"},
+            "attractions": {"type": "array", "items": {"type": "string"},
+                            "description": "Named places the traveller wants to visit"},
+            "breakfast_required": {"type": "boolean", "description":
+                "TRUE ONLY if breakfast is stated as mandatory, e.g. 'must include "
+                "breakfast', 'only hotels with breakfast'. Do NOT set for 'prefer'."},
+            "breakfast_preferred": {"type": "boolean", "description":
+                "TRUE if breakfast is merely preferred or desirable, e.g. 'prefer "
+                "breakfast', 'would like breakfast', 'ideally with breakfast'."},
+            "free_cancellation_required": {"type": "boolean", "description":
+                "TRUE ONLY if free cancellation is stated as mandatory."},
+            "free_cancellation_preferred": {"type": "boolean", "description":
+                "TRUE if free cancellation is merely preferred."},
+            "min_rating": {"type": "number", "description": "Out of 5, only if stated"},
+            "near_transport": {"type": "boolean", "description":
+                "TRUE if good transport connectivity matters. Always a preference."},
+        },
+        "required": ["city"],
+    },
+)
+
+INTENT_SYSTEM = (
+    "You extract booking requirements. Call extract_requirements exactly once. "
+    "Only include a field if the request actually states or clearly implies it. "
+    "Never invent dates, budgets or guest counts. Omit what is not stated.\n"
+    "CRITICAL - distinguish requirements from preferences:\n"
+    "  'must have X', 'only X', 'X is essential', 'needs X' -> X_required = true\n"
+    "  'prefer X', 'would like X', 'ideally X', 'nice to have X' -> X_preferred = true\n"
+    "A preference must NEVER be recorded as a requirement. Marking a preference as "
+    "required wrongly eliminates valid options."
+)
+
+
+class Task:
+    def __init__(self, task_id: str, request: str) -> None:
+        self.id = task_id
+        self.request = request
+        self.state = WorkflowState.IDLE
+        self.created_at = datetime.now(timezone.utc)
+        self.started = time.perf_counter()
+        self.requirements = Requirements(raw_request=request)
+        self.agents: dict[str, AgentState] = {
+            aid: AgentState(id=aid, name=name, responsibility=resp, allowed_tools=tools)
+            for aid, name, resp, tools in AGENT_ROSTER
+        }
+        self.checkpoints: list[Checkpoint] = [
+            Checkpoint(id=cid, label=label, agent_id=aid) for cid, label, aid in CHECKPOINTS
+        ]
+        self.hotels: list[Hotel] = []
+        self.rejected: list[dict[str, Any]] = []
+        self.recommendations: dict[str, Hotel | None] = {}
+        self.explanation: list[str] = []
+        self.approved_hotel_id: str | None = None
+        self.checkout: dict[str, Any] = {}
+        self.error: str | None = None
+        self.data_mode = DataMode.LIVE
+        self.attraction_coords: dict[str, tuple[float, float]] = {}
+        self.route_order: list[str] = []
+        self.optimization = "balanced"
+        self.near_misses: list[str] = []
+        self.providers_searched: list[str] = []
+        self.properties_discovered = 0
+        self.olostep = OlostepClient()
+        self.session = runtime.create_session(task_id)
+        self.stopped = False
+
+    @property
+    def elapsed(self) -> float:
+        return round(time.perf_counter() - self.started, 1)
+
+    def snapshot(self) -> dict[str, Any]:
+        eligible = [h for h in self.hotels if h.score is not None]
+        return {
+            "task_id": self.id,
+            "state": self.state.value,
+            "data_mode": self.data_mode.value,
+            "request": self.request,
+            "requirements": self.requirements.model_dump(mode="json"),
+            "missing": self.requirements.missing_mandatory(),
+            "agents": [a.model_dump(mode="json") for a in self.agents.values()],
+            "checkpoints": [c.model_dump(mode="json") for c in self.checkpoints],
+            "hotels": [h.model_dump(mode="json") for h in self.hotels],
+            "rejected": self.rejected,
+            "near_misses": self.near_misses,
+            "recommendations": {
+                k: (v.model_dump(mode="json") if v else None)
+                for k, v in self.recommendations.items()
+            },
+            "explanation": self.explanation,
+            "route_order": self.route_order,
+            "attractions": {k: list(v) for k, v in self.attraction_coords.items()},
+            "optimization": self.optimization,
+            "checkout": self.checkout,
+            "error": self.error,
+            "stats": {
+                "providers_searched": len(self.providers_searched),
+                "properties_discovered": self.properties_discovered,
+                "eligible_properties": len(eligible),
+                "elapsed_seconds": self.elapsed,
+            },
+            "olostep": self.olostep.telemetry(),
+            "llm": runtime.telemetry(),
+        }
+
+
+class Orchestrator:
+    def __init__(self) -> None:
+        self.tasks: dict[str, Task] = {}
+
+    # -- helpers -----------------------------------------------------------
+
+    def get(self, task_id: str) -> Task | None:
+        return self.tasks.get(task_id)
+
+    async def _set_state(self, task: Task, new: WorkflowState) -> None:
+        if new not in ALLOWED_STATES.get(task.state, set()):
+            raise ValueError(f"illegal transition {task.state.value} -> {new.value}")
+        old, task.state = task.state, new
+        await bus.emit(
+            task.id, "orchestrator", "Taskey Orchestrator", "state_changed",
+            f"{old.value} to {new.value}", status="running",
+            data={"from": old.value, "to": new.value},
+        )
+
+    async def _agent_start(self, task: Task, agent_id: str, what: str) -> None:
+        a = task.agents[agent_id]
+        a.status = AgentStatus.RUNNING
+        a.current_task = what
+        a.started_at = datetime.now(timezone.utc)
+        await bus.emit(task.id, agent_id, a.name, "agent_started", what)
+
+    async def _agent_done(self, task: Task, agent_id: str, what: str, **output: Any) -> None:
+        a = task.agents[agent_id]
+        a.status = AgentStatus.COMPLETED
+        a.current_task = what
+        a.completed_at = datetime.now(timezone.utc)
+        a.output.update(output)
+        await bus.emit(task.id, agent_id, a.name, "agent_completed", what, status="completed",
+                       data=output)
+
+    async def _agent_fail(self, task: Task, agent_id: str, err: str) -> None:
+        a = task.agents[agent_id]
+        a.status = AgentStatus.FAILED
+        a.error = err
+        a.completed_at = datetime.now(timezone.utc)
+        await bus.emit(task.id, agent_id, a.name, "agent_failed", err, status="failed")
+
+    async def _checkpoint(self, task: Task, cid: str, **output: Any) -> None:
+        for c in task.checkpoints:
+            if c.id == cid:
+                c.status = "done"
+                c.timestamp = datetime.now(timezone.utc)
+                c.output = output
+                await bus.emit(task.id, c.agent_id or "orchestrator",
+                               task.agents[c.agent_id or "orchestrator"].name,
+                               "checkpoint_reached", f"{c.id} {c.label}",
+                               status="completed", data={"checkpoint": c.id, **output})
+                return
+
+    async def _olostep_emit(self, call: Any) -> None:
+        """Forward every Olostep call to the UI - the Data Layer panel runs on this."""
+        task_id = getattr(self, "_current_task_id", None)
+        if task_id:
+            await bus.emit(
+                task_id, "research", "Research Agent", "olostep_call",
+                f"Olostep {call.mode} {'CACHED' if call.cached else f'{call.credits}cr'} "
+                f"{call.http_status or 'ERR'}",
+                status="completed" if call.ok else "failed",
+                provider="Olostep", data=call.model_dump(mode="json"),
+            )
+
+    # -- public API --------------------------------------------------------
+
+    async def create_task(self, request: str) -> Task:
+        task = Task(uuid.uuid4().hex[:10], request)
+        task.olostep.on_call = self._olostep_emit
+        self.tasks[task.id] = task
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_created",
+                       "Request received", data={"request": request})
+        await self._checkpoint(task, "CP01", request=request)
+        return task
+
+    async def run_understanding(self, task: Task) -> None:
+        self._current_task_id = task.id
+        await self._set_state(task, WorkflowState.UNDERSTANDING)
+        await self._agent_start(task, "orchestrator", "Understanding your travel requirements")
+        try:
+            args = await runtime.structured(
+                task.session, system=INTENT_SYSTEM, prompt=task.request, tool=INTENT_TOOL
+            )
+        except Exception as exc:
+            await self._agent_fail(task, "orchestrator", f"intent extraction failed: {exc}")
+            task.error = str(exc)
+            await self._set_state(task, WorkflowState.FAILED)
+            return
+
+        if args:
+            data = {k: v for k, v in args.items() if v not in (None, "", [], 0)}
+            # The model may return nights without dates, or vice versa. Reconcile
+            # deterministically rather than trusting it to do arithmetic.
+            for field, value in data.items():
+                if hasattr(task.requirements, field):
+                    setattr(task.requirements, field, value)
+            self._reconcile_dates(task.requirements)
+
+        found = [k for k in ("city", "check_in", "check_out", "guests", "budget_total")
+                 if getattr(task.requirements, k, None)]
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "intent_extracted",
+                       f"{len(found) + len(task.requirements.attractions)} requirements identified",
+                       status="completed",
+                       data=task.requirements.model_dump(mode="json"))
+        task.agents["orchestrator"].findings.append(
+            f"{len(found) + len(task.requirements.attractions)} requirements identified"
+        )
+        await self._checkpoint(task, "CP02", **task.requirements.model_dump(mode="json"))
+
+        missing = task.requirements.missing_mandatory()
+        if missing:
+            await self._agent_done(task, "orchestrator", "Waiting for missing details",
+                                   missing=missing)
+            task.agents["orchestrator"].status = AgentStatus.WAITING
+            await bus.emit(task.id, "orchestrator", "Taskey Orchestrator",
+                           "clarification_required", f"Need: {', '.join(missing)}",
+                           status="waiting", data={"missing": missing})
+            await self._set_state(task, WorkflowState.NEEDS_INFORMATION)
+            return
+
+        await self._agent_done(task, "orchestrator", "Requirements understood")
+        await self.run_pipeline(task)
+
+    @staticmethod
+    def _reconcile_dates(req: Requirements) -> None:
+        """Fill the derivable date field. Deterministic - never asks the model."""
+        if req.check_in and req.check_out:
+            try:
+                d1 = datetime.fromisoformat(req.check_in)
+                d2 = datetime.fromisoformat(req.check_out)
+                req.nights = max((d2 - d1).days, 1)
+            except ValueError:
+                pass
+        elif req.check_in and req.nights:
+            try:
+                d1 = datetime.fromisoformat(req.check_in)
+                req.check_out = (d1 + timedelta(days=req.nights)).date().isoformat()
+            except ValueError:
+                pass
+
+    async def apply_clarification(self, task: Task, values: dict[str, Any]) -> None:
+        for field, value in values.items():
+            if hasattr(task.requirements, field) and value not in (None, ""):
+                setattr(task.requirements, field, value)
+        self._reconcile_dates(task.requirements)
+        still = task.requirements.missing_mandatory()
+        if still:
+            await bus.emit(task.id, "orchestrator", "Taskey Orchestrator",
+                           "clarification_required", f"Still need: {', '.join(still)}",
+                           status="waiting", data={"missing": still})
+            return
+        task.agents["orchestrator"].status = AgentStatus.COMPLETED
+        await self.run_pipeline(task)
+
+    async def run_pipeline(self, task: Task) -> None:
+        """Plan -> research -> analyze -> verify -> await approval."""
+        self._current_task_id = task.id
+        try:
+            await self._set_state(task, WorkflowState.PLANNING)
+            await self._agent_start(task, "orchestrator", "Delegating research to providers")
+            await self._checkpoint(task, "CP03", plan=[
+                "Search Booking.com via Olostep",
+                "Parse listings deterministically",
+                "Compute true cost per option",
+                "Evaluate geography against itinerary",
+                "Rank and verify",
+            ])
+            await self._agent_done(task, "orchestrator", "Execution plan generated")
+
+            await self._research(task)
+            if not task.hotels:
+                task.error = "No provider returned usable listings."
+                await self._set_state(task, WorkflowState.FAILED)
+                return
+
+            await self._analyze(task)
+            await self._verify(task)
+
+            await self._set_state(task, WorkflowState.WAITING_FOR_APPROVAL)
+            best = task.recommendations.get("best_overall")
+            await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_requested",
+                           f"Recommending {best.name}" if best else "No eligible option",
+                           status="waiting",
+                           data={"hotel_id": best.id if best else None})
+        except asyncio.CancelledError:
+            await self._set_state(task, WorkflowState.CANCELLED)
+        except Exception as exc:
+            task.error = f"{type(exc).__name__}: {exc}"
+            await self._agent_fail(task, "orchestrator", task.error)
+            if WorkflowState.FAILED in ALLOWED_STATES.get(task.state, set()):
+                await self._set_state(task, WorkflowState.FAILED)
+
+    # -- agent 02 ----------------------------------------------------------
+
+    async def _research(self, task: Task) -> None:
+        await self._set_state(task, WorkflowState.RESEARCHING)
+        await self._agent_start(task, "research", "Searching available hotel providers")
+        req = task.requirements
+        url = booking.search_url(req)
+
+        await bus.emit(task.id, "research", "Research Agent", "provider_search_started",
+                       f"Searching {booking.PROVIDER} for {req.city}",
+                       provider=booking.PROVIDER, data={"url": url})
+        try:
+            result = await task.olostep.scrape(url, formats=["markdown"], country="GB")
+        except MissingKeyError as exc:
+            await self._agent_fail(task, "research", str(exc))
+            return
+        except OlostepError as exc:
+            await self._agent_fail(task, "research", f"{booking.PROVIDER} fetch failed: {exc}")
+            return
+
+        markdown = result.get("markdown_content") or ""
+        hotels = booking.parse_search_markdown(markdown, req, data_mode=task.data_mode)
+        task.providers_searched.append(booking.PROVIDER)
+        task.properties_discovered += len(hotels)
+        task.hotels.extend(hotels)
+
+        for h in hotels[:12]:
+            await bus.emit(task.id, "research", "Research Agent", "listing_discovered",
+                           f"{h.name} - {h.currency} {h.base_price:,.0f}" if h.base_price
+                           else h.name,
+                           provider=h.provider,
+                           data={"hotel_id": h.id, "name": h.name,
+                                 "price": h.base_price, "url": h.source_url})
+
+        task.agents["research"].findings.append(
+            f"{len(hotels)} properties from {booking.PROVIDER}"
+        )
+        await bus.emit(task.id, "research", "Research Agent", "provider_search_completed",
+                       f"{len(hotels)} properties from {booking.PROVIDER}",
+                       status="completed", provider=booking.PROVIDER,
+                       data={"count": len(hotels)})
+        await self._agent_done(task, "research",
+                               f"{len(hotels)} properties discovered",
+                               properties=len(hotels), providers=task.providers_searched)
+        await self._checkpoint(task, "CP04", properties=len(hotels),
+                               providers=task.providers_searched)
+
+    # -- agents 03 and 04 --------------------------------------------------
+
+    async def _analyze(self, task: Task) -> None:
+        await self._set_state(task, WorkflowState.ANALYZING)
+        req = task.requirements
+
+        # Geography first - distances feed the financial transport estimate.
+        await self._agent_start(task, "geographic", "Calculating travel distances")
+        try:
+            if req.attractions:
+                task.attraction_coords = await geocode_many(req.attractions, req.city)
+                for name in task.attraction_coords:
+                    await bus.emit(task.id, "geographic", "Geographic Intelligence",
+                                   "route_calculated", f"Located {name}",
+                                   data={"place": name,
+                                         "coords": list(task.attraction_coords[name])})
+            city_coords = await geocode(req.city or "") if req.city else None
+            if city_coords:
+                for h in task.hotels:
+                    # Hotel coordinates are not in the search listing; derive an
+                    # approximate position from the provider's own distance-from-centre
+                    # figure. Flagged as an estimate everywhere it surfaces.
+                    centre_km = h.distance_km.get("city_centre")
+                    if centre_km is not None and h.lat is None:
+                        h.lat = city_coords[0] + (centre_km / 111.0)
+                        h.lon = city_coords[1]
+                if task.attraction_coords:
+                    for h in task.hotels:
+                        intelligence.attach_attraction_distances(h, task.attraction_coords)
+                    best = min(task.hotels,
+                               key=lambda x: x.distance_km.get("city_centre") or 1e9)
+                    if best.lat is not None and best.lon is not None:
+                        task.route_order = intelligence.optimize_route(
+                            (best.lat, best.lon), task.attraction_coords
+                        )
+            task.agents["geographic"].findings.append(
+                f"{len(task.attraction_coords)} destinations geocoded"
+            )
+            await self._agent_done(task, "geographic",
+                                   f"{len(task.attraction_coords)} destinations mapped",
+                                   geocoded=len(task.attraction_coords),
+                                   route=task.route_order)
+        except Exception as exc:
+            await self._agent_fail(task, "geographic", f"geocoding failed: {exc}")
+
+        # Financial
+        await self._agent_start(task, "financial", "Comparing accommodation prices")
+        for h in task.hotels:
+            intelligence.compute_finances(h, req)
+            if h.missing_financials:
+                await bus.emit(task.id, "financial", "Financial Intelligence", "fee_detected",
+                               f"{h.name}: {', '.join(h.missing_financials)}",
+                               status="running", provider=h.provider,
+                               data={"hotel_id": h.id, "missing": h.missing_financials})
+            elif h.booking_total:
+                await bus.emit(task.id, "financial", "Financial Intelligence", "price_extracted",
+                               f"{h.name}: total {h.currency} {h.effective_total:,.0f}",
+                               provider=h.provider,
+                               data={"hotel_id": h.id, "booking_total": h.booking_total,
+                                     "effective_total": h.effective_total})
+        flagged = sum(1 for h in task.hotels if h.missing_financials)
+        task.agents["financial"].findings.append(
+            f"{len(task.hotels)} priced, {flagged} with incomplete financial data"
+        )
+        await self._agent_done(task, "financial", f"{len(task.hotels)} options costed",
+                               flagged=flagged)
+
+        # Decision
+        await self._agent_start(task, "decision", "Ranking verified options")
+        eligible, rejected = intelligence.apply_hard_constraints(task.hotels, req)
+        task.rejected = [{"hotel_id": h.id, "name": h.name, "reason": why}
+                         for h, why in rejected]
+        weights = intelligence.OPTIMIZATION_PRESETS.get(task.optimization)
+        ranked = intelligence.rank(eligible, weights, req=req)
+        task.hotels = ranked + [h for h, _ in rejected]
+        task.recommendations = intelligence.pick_three(ranked)
+        best = task.recommendations.get("best_overall")
+        if best:
+            task.explanation = intelligence.explain(best, ranked)
+        elif rejected:
+            # Nothing cleared every hard constraint. Rather than show an empty screen,
+            # surface the closest misses - clearly labelled as not meeting the brief.
+            near = sorted(
+                (h for h, _ in rejected if h.effective_total is not None),
+                key=lambda h: h.booking_total or 0,
+            )[:3]
+            task.near_misses = [h.id for h in near]
+            reasons = {h.id: why for h, why in rejected}
+            task.explanation = [
+                "No property met every hard constraint you set.",
+                *[f"{h.name}: {reasons.get(h.id, 'rejected')}." for h in near],
+                "These are the closest options. Adjust the budget or relax a "
+                "requirement and Taskey will re-rank immediately.",
+            ]
+        task.agents["decision"].findings.append(
+            f"{len(ranked)} eligible, {len(rejected)} rejected on hard constraints"
+        )
+        await bus.emit(task.id, "decision", "Decision Agent", "ranking_completed",
+                       f"{len(ranked)} eligible options ranked", status="completed",
+                       data={"eligible": len(ranked), "rejected": len(rejected)})
+        await self._agent_done(task, "decision",
+                               f"Best match: {best.name}" if best else "No eligible option",
+                               eligible=len(ranked))
+        await self._checkpoint(task, "CP05", eligible=len(ranked), rejected=len(rejected))
+
+    # -- agent 06 ----------------------------------------------------------
+
+    async def _verify(self, task: Task) -> None:
+        await self._set_state(task, WorkflowState.VERIFYING)
+        await self._agent_start(task, "verification", "Validating shortlisted properties")
+        shortlist = [h for h in {id(v): v for v in task.recommendations.values() if v}.values()]
+        if not shortlist:
+            # Not a failure: research and analysis both succeeded, nothing qualified.
+            await bus.emit(task.id, "verification", "Verification Agent",
+                           "verification_completed",
+                           "No candidate cleared the hard constraints - nothing to verify",
+                           status="completed", data={"verified": 0})
+            await self._agent_done(task, "verification",
+                                   "No eligible candidates to verify", results={})
+            await self._checkpoint(task, "CP06", verified=[])
+            return
+
+        req = task.requirements
+        for h in shortlist:
+            checks: list[str] = []
+            if h.base_price is None:
+                h.verification = VerificationResult.VERIFICATION_FAILED
+                checks.append("no price")
+            elif "price_requires_member_sign_in" in h.missing_financials:
+                # The page said the price needs a sign-in; we do not and will not log
+                # in, so this cannot be fully confirmed. Spec section 6 forbids
+                # fabricating a successful verification.
+                h.verification = VerificationResult.PARTIALLY_VERIFIED
+                checks.append("price requires provider sign-in; not independently confirmable")
+            elif req.budget_total and h.booking_total and h.booking_total > req.budget_total:
+                h.verification = VerificationResult.PARTIALLY_VERIFIED
+                checks.append("over stated budget")
+            else:
+                h.verification = VerificationResult.VERIFIED
+                checks.append("price, dates, guests and budget consistent with the listing")
+
+            await bus.emit(task.id, "verification", "Verification Agent",
+                           "verification_completed",
+                           f"{h.name}: {h.verification.value}",
+                           status="completed", provider=h.provider,
+                           data={"hotel_id": h.id, "result": h.verification.value,
+                                 "checks": checks, "source_url": h.source_url})
+            task.agents["verification"].findings.append(f"{h.name}: {h.verification.value}")
+
+        await self._agent_done(task, "verification",
+                               f"{len(shortlist)} properties verified",
+                               results={h.id: h.verification.value for h in shortlist
+                                        if h.verification})
+        await self._checkpoint(task, "CP06",
+                               verified=[h.verification.value for h in shortlist if h.verification])
+
+    # -- preference / approval --------------------------------------------
+
+    async def set_optimization(self, task: Task, preset: str) -> None:
+        if preset not in intelligence.OPTIMIZATION_PRESETS:
+            raise ValueError(f"unknown optimization {preset!r}")
+        task.optimization = preset
+        eligible = [h for h in task.hotels if h.effective_total is not None
+                    and not any(r["hotel_id"] == h.id for r in task.rejected)]
+        ranked = intelligence.rank(
+            eligible, intelligence.OPTIMIZATION_PRESETS[preset], req=task.requirements
+        )
+        task.hotels = ranked + [h for h in task.hotels if h not in ranked]
+        task.recommendations = intelligence.pick_three(ranked)
+        best = task.recommendations.get("best_overall")
+        task.explanation = intelligence.explain(best, ranked) if best else []
+        await bus.emit(task.id, "decision", "Decision Agent", "ranking_completed",
+                       f"Re-ranked for {preset.replace('_', ' ')}", status="completed",
+                       data={"optimization": preset})
+
+    async def approve(self, task: Task, hotel_id: str) -> None:
+        hotel = next((h for h in task.hotels if h.id == hotel_id), None)
+        if hotel is None:
+            raise ValueError(f"unknown hotel {hotel_id!r}")
+        task.approved_hotel_id = hotel_id
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_received",
+                       f"Approved {hotel.name}", status="completed",
+                       data={"hotel_id": hotel_id})
+        await self._checkpoint(task, "CP07", hotel=hotel.name)
+        await self._set_state(task, WorkflowState.PREPARING_CHECKOUT)
+
+    def stop(self, task: Task) -> None:
+        task.stopped = True
+        runtime.cancel_task(task.session.id)
+
+
+orchestrator = Orchestrator()

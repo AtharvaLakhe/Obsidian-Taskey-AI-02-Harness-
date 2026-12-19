@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { StartupAnimation } from './animations/StartupAnimation'
+import { Header, RecordedDataBanner } from './components/Header'
+import { Footer } from './components/Footer'
+import { AgentTray } from './components/AgentTray'
+import { ApprovalWidget } from './components/ApprovalWidget'
+import { AgentGraph } from './components/AgentGraph'
+import { HotelMap } from './components/HotelMap'
+import { HomeScreen } from './screens/HomeScreen'
+import { ClarifyScreen } from './screens/ClarifyScreen'
+import { WorkScreen } from './screens/WorkScreen'
+import { ComparisonScreen } from './screens/ComparisonScreen'
+import { CheckoutScreen } from './screens/CheckoutScreen'
+import { useHealth } from './hooks/useTaskeyHooks'
+import { useTaskey } from './stores/useTaskey'
+import { api } from './services/api'
+import { socket } from './services/socket'
+
+const TASK_KEY = 'taskey.task_id'
+
+export default function App() {
+  const [booted, setBooted] = useState(false)
+  const screen = useTaskey((s) => s.screen)
+  const taskId = useTaskey((s) => s.taskId)
+  const state = useTaskey((s) => s.state)
+  const startTask = useTaskey((s) => s.startTask)
+  const resumeTask = useTaskey((s) => s.resumeTask)
+  const applySnapshot = useTaskey((s) => s.applySnapshot)
+  const setSubmitting = useTaskey((s) => s.setSubmitting)
+  const setError = useTaskey((s) => s.setError)
+  const setTrayOpen = useTaskey((s) => s.setTrayOpen)
+  const trayOpen = useTaskey((s) => s.trayOpen)
+
+  useHealth()
+
+  // A reload must not lose a live run — the socket replays history for a known task.
+  useEffect(() => {
+    if (taskId) {
+      try {
+        sessionStorage.setItem(TASK_KEY, taskId)
+      } catch {
+        /* private mode */
+      }
+      return
+    }
+    let stored: string | null = null
+    try {
+      stored = sessionStorage.getItem(TASK_KEY)
+    } catch {
+      stored = null
+    }
+    if (!stored) return
+    api
+      .task(stored)
+      .then((snap) => {
+        resumeTask(snap.task_id, snap.state)
+        applySnapshot(snap)
+      })
+      .catch(() => {
+        try {
+          sessionStorage.removeItem(TASK_KEY)
+        } catch {
+          /* ignore */
+        }
+      })
+  }, [taskId, resumeTask, applySnapshot])
+
+  // Socket lifecycle follows the active task.
+  useEffect(() => {
+    if (!taskId) return
+    socket.connect(taskId)
+    return () => socket.disconnect()
+  }, [taskId])
+
+  // Reconcile against the authoritative snapshot on every state transition, and on a
+  // slow heartbeat while a task is live — events carry deltas, the snapshot carries
+  // the whole truth, and the two can arrive out of order.
+  useEffect(() => {
+    if (!taskId) return
+    const pull = () =>
+      api
+        .task(taskId)
+        .then(applySnapshot)
+        .catch(() => undefined)
+    void pull()
+    if (state === 'CANCELLED' || state === 'FAILED' || state === 'CHECKOUT_READY') return
+    const id = window.setInterval(pull, 4000)
+    return () => window.clearInterval(id)
+  }, [taskId, state, applySnapshot])
+
+  // Global shortcut: the tray must be reachable from every screen.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault()
+        setTrayOpen(!trayOpen)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setTrayOpen, trayOpen])
+
+  const submit = useCallback(
+    async (text: string) => {
+      setSubmitting(true)
+      setError(null)
+      try {
+        const res = await api.createTask(text)
+        startTask(res.task_id, res.state, text)
+      } catch {
+        setError(
+          'Taskey could not reach its backend on 127.0.0.1:8000. Start the server and send the request again — nothing was submitted.',
+        )
+      } finally {
+        setSubmitting(false)
+      }
+    },
+    [setSubmitting, setError, startTask],
+  )
+
+  return (
+    <>
+      {!booted && <StartupAnimation onDone={() => setBooted(true)} />}
+
+      <div
+        className={`taskey-field taskey-grid flex h-full flex-col overflow-hidden transition-[padding] duration-400 ease-[cubic-bezier(0.3,0,0,1)] ${
+          trayOpen ? 'xl:pr-[396px]' : ''
+        }`}
+      >
+        <RecordedDataBanner />
+        <Header />
+
+        <main className="relative flex min-h-0 flex-1 flex-col">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={screen}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.34, ease: [0.3, 0, 0, 1] }}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              {screen === 'home' && <HomeScreen onSubmit={(t) => void submit(t)} />}
+              {screen === 'clarify' && <ClarifyScreen />}
+              {screen === 'work' && <WorkScreen />}
+              {screen === 'compare' && <ComparisonScreen />}
+              {screen === 'checkout' && <CheckoutScreen />}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        <Footer />
+      </div>
+
+      <AgentTray />
+      <ApprovalWidget />
+      <AgentGraph />
+      <HotelMap />
+    </>
+  )
+}
