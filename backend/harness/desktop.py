@@ -25,8 +25,9 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from harness import browser_agent
+from harness import browser_agent, email_skill
 from paths import CACHE, DESKTOP, ROOT
 from services import desktop_ocr
 from services.window_lifetime import TITLE
@@ -152,6 +153,9 @@ class GoalRun:
     answer_event: Any = field(default_factory=threading.Event)
     reply: bool = False
     hidden: list[int] = field(default_factory=list)
+    email: Any = None
+    scheduled: list[dict[str, Any]] = field(default_factory=list)
+    timers: list[Any] = field(default_factory=list)
     _confirm_seq: int = 0
     milestones: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
@@ -174,6 +178,7 @@ class GoalRun:
             "reported_by_model": self.result is not None,
             "milestones": self.milestones[:], "completed": self.completed[:],
             "activity": self.activity, "question": self.question,
+            "email": self.email.as_dict() if self.email else None, "scheduled": self.scheduled[:],
         }
         if with_steps:
             data["steps"] = [s.__dict__ for s in self.steps]
@@ -492,6 +497,8 @@ def _finish(run: GoalRun, code: int | None) -> None:
         if _active is run:
             _active = None
     _emit(run, event, message, status=status, snapshot=run.snapshot(with_steps=False))
+    if run.state == "done":
+        _schedule_followups(run)
 
 
 # ---------------------------------------------------------------------------
@@ -592,6 +599,7 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
     # the web ("open notepad, then open chrome") stays with freefall, which drives both.
     browser = (browser_agent.is_browser_goal(goal) and browser_agent.available()
                and len(split_goal(goal)) == 1)
+    email = email_skill.looks_like_email(goal) and bool(gemini_key())
     if planner().startswith("gemini:") and not gemini_key():
         raise HTTPException(409, "Add your Gemini API key in Settings. Taskey uses Gemini to plan every goal.")
     if not browser and not installed():
@@ -599,7 +607,12 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
     with _lock:
         if _active is not None:
             raise HTTPException(409, "Another goal is running. Stop it first - one desktop, one driver.")
-        if browser:
+        if email:
+            ensure_config()
+            run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode, milestones=[goal],
+                          full_permission=full_permission and mode == "live",
+                          engine="email", model=planner())
+        elif browser:
             # One milestone: the browser agent works through the whole goal itself.
             run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode, milestones=[goal],
                           full_permission=full_permission and mode == "live",
@@ -625,8 +638,93 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
         return run
     _emit(run, "goal_started", f"{'Live' if mode == 'live' else 'Dry run'}: {goal}",
           snapshot=run.snapshot(with_steps=False))
+    if run.engine == "email":
+        threading.Thread(target=_email_flow, args=(run,), daemon=True, name=f"email-{run.goal_id}").start()
+        return run
     _start_reader(run, _milestone_prompt(run))
     return run
+
+
+def _email_flow(run: GoalRun, plan: Any = None) -> None:
+    """Plan the email with Gemini, open Gmail's prefilled compose window, then let freefall
+    press Send. A goal that turns out not to be an email continues as a normal desktop goal."""
+    try:
+        plan = plan or email_skill.plan(run.goal)
+    except Exception as exc:
+        plan = None
+        run.log.append(f"email plan failed: {type(exc).__name__}: {str(exc)[:160]}")
+    if plan is None:
+        run.engine = "desktop"
+        run.milestones = split_goal(run.goal) if run.mode == "live" else [run.goal]
+        _start_reader(run, _milestone_prompt(run))
+        return
+    run.email = plan
+    step = run.new_step("0.1", f"open Gmail compose to {', '.join(plan.to)}")
+    step.gate = "allow"
+    if run.mode == "dry-run" or not plan.send:
+        if run.mode == "live":
+            email_skill.open_compose(plan)
+            step.posted = True
+        _browser_record(run, step)
+        run.milestones = [run.goal]
+        run.completed = [run.goal]
+        run.result_status = "done"
+        run.result = (f"Would email {plan.summary()}" if run.mode == "dry-run"
+                      else f"Opened a draft to {plan.summary()} for you to review")
+        _finish(run, 0)
+        return
+    email_skill.open_compose(plan)
+    step.posted = True
+    _browser_record(run, step)
+    if run.state == "stopped":
+        return
+    time.sleep(5)  # let Gmail open the compose window before freefall looks at the screen
+    run.milestones = [email_skill.SEND_PROMPT]
+    _start_reader(run, _milestone_prompt(run))
+
+
+def schedule_later(delay: float, fn: Any, *args: Any) -> Any:
+    """Run fn(*args) after delay seconds. A function so tests can run it at once."""
+    timer = threading.Timer(delay, fn, args=args)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def _schedule_followups(run: GoalRun) -> None:
+    """After a successful send, run "send it again in N minutes" requests on time."""
+    plan = run.email
+    if not plan or run.engine != "email" or run.mode != "live":
+        return
+    for minutes in plan.send_again_after_minutes:
+        due = datetime.now(timezone.utc).timestamp() + minutes * 60
+        entry = {"at": datetime.fromtimestamp(due, timezone.utc).isoformat(),
+                 "what": f"Send the email to {', '.join(plan.to)} again", "state": "scheduled"}
+        run.scheduled.append(entry)
+        run.timers.append(schedule_later(minutes * 60, _send_again, run, plan, entry))
+        _emit(run, "goal_progress", f"Scheduled: {entry['what']} in {minutes:g} min")
+
+
+def _send_again(origin: GoalRun, plan: Any, entry: dict[str, Any]) -> None:
+    global _active
+    for _ in range(120):  # wait up to 30 min for the desktop to be free
+        with _lock:
+            if _active is None:
+                run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=entry["what"], mode="live",
+                              milestones=[entry["what"]], full_permission=origin.full_permission,
+                              engine="email", model=planner())
+                RUNS[run.goal_id] = run
+                _active = run
+                break
+        time.sleep(15)
+    else:
+        entry["state"] = "skipped: the desktop stayed busy"
+        return
+    entry["state"] = f"started as {run.goal_id}"
+    plan = replace(plan, send_again_after_minutes=[])  # a repeat never schedules more repeats
+    _emit(run, "goal_started", f"Scheduled: {entry['what']}", snapshot=run.snapshot(with_steps=False))
+    _show_taskey(run, False)
+    _email_flow(run, plan)
 
 
 def _browser_finish(run: GoalRun, code: int | None) -> None:
@@ -664,6 +762,11 @@ def answer(run: GoalRun, approve: bool, confirmation_id: int | None = None) -> N
 
 
 def stop(run: GoalRun) -> None:
+    for timer in run.timers:
+        timer.cancel()
+    for entry in run.scheduled:
+        if entry["state"] == "scheduled":
+            entry["state"] = "cancelled"
     with _lock:
         if run.state in ("done", "failed", "stopped"):
             return
