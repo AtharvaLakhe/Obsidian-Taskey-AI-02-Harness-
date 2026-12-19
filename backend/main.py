@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse  # noqa: E402
 from pydantic import BaseModel, Field, SecretStr
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
-from services.local_session import ADDRESS, LocalSession
+from services.local_session import ADDRESS, LocalSession, RequestSizeLimit
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from providers.travel import Search, search, places
@@ -88,6 +88,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestSizeLimit)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
