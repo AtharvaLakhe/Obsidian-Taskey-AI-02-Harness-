@@ -35,6 +35,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from harness import browser_agent
 from paths import CACHE, DESKTOP, ROOT
 from services import desktop_ocr
 from services.events import bus
@@ -50,14 +51,25 @@ FREEFALL_EXE = (
     else FREEFALL_HOME / "freefall-venv" / "Scripts" / "freefall.exe"
 )
 FREEFALL_CONFIG = FREEFALL_HOME / "freefall.toml"
-MODEL = os.getenv("TASKEY_DESKTOP_MODEL", "ollama:qwen3.5:4b")
 CONFIRM_TIMEOUT_S = 60
 MAX_RUNS = 20
 
-CONFIG_TEXT = f"""# Written by Taskey. Everything local, confirmations on.
-provider = "{MODEL}"
+
+def planner() -> str:
+    """Gemini first when a key is set (fast and reads screens well), local qwen otherwise.
+    Read per run, so a key added later takes effect without a restart."""
+    if model := os.getenv("TASKEY_DESKTOP_MODEL"):
+        return model
+    return "gemini:gemini-3.5-flash-lite" if os.getenv("GEMINI_API_KEY") else "ollama:qwen3.5:4b"
+
+
+def config_text(model: str) -> str:
+    # With Gemini, its computer-use grounder places clicks from screen crops.
+    grounder = "gemini-computer-use:gemini-3.5-flash-lite" if model.startswith("gemini:") else ""
+    return f"""# Written by Taskey. Confirmations on.
+provider = "{model}"
 decider = "local"
-grounder = ""
+grounder = "{grounder}"
 confirmations = true
 drive_allowed = false
 max_seconds = 180.0
@@ -116,6 +128,8 @@ class GoalRun:
     goal: str
     mode: str
     full_permission: bool = False
+    engine: str = "desktop"
+    model: str = ""
     state: str = "starting"
     turns: int = 0
     steps: list[Step] = field(default_factory=list)
@@ -128,6 +142,8 @@ class GoalRun:
     finished_at: str | None = None
     log: list[str] = field(default_factory=list)
     process: Any = None
+    answer_event: Any = field(default_factory=threading.Event)
+    reply: bool = False
     _confirm_seq: int = 0
     milestones: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
@@ -142,8 +158,8 @@ class GoalRun:
     def snapshot(self, with_steps: bool = True) -> dict[str, Any]:
         data: dict[str, Any] = {
             "goal_id": self.goal_id, "goal": self.goal, "mode": self.mode,
-            "full_permission": self.full_permission,
-            "state": self.state, "model": MODEL, "turns": self.turns,
+            "full_permission": self.full_permission, "engine": self.engine,
+            "state": self.state, "model": self.model, "turns": self.turns,
             "confirmation": self.confirmation, "result": self.result,
             "result_status": self.result_status, "error": self.error,
             "started_at": self.started_at, "finished_at": self.finished_at,
@@ -160,6 +176,38 @@ RUNS: dict[str, GoalRun] = {}
 _active: GoalRun | None = None
 _lock = threading.Lock()
 _loop: asyncio.AbstractEventLoop | None = None
+
+
+def _new_step(run: GoalRun, step_id: str, command: str) -> Step:
+    step = Step(id=step_id, command=command)
+    run.steps.append(step)
+    if run.state == "starting":
+        run.state = "running"
+    return step
+
+
+GoalRun.new_step = _new_step  # type: ignore[attr-defined]
+
+
+def _browser_ask(run: GoalRun, step: Step, action: str, reason: str) -> bool:
+    """Same Approve / Deny relay as freefall's prompt; silence for 60 s is no."""
+    run._confirm_seq += 1
+    run.reply = False
+    run.answer_event.clear()
+    run.confirmation = {"id": run._confirm_seq, "action": action, "reason": reason, "step_id": step.id,
+                        "target_unknown": False, "asked_at": _now(), "expires_in_s": CONFIRM_TIMEOUT_S}
+    run.state = "needs_confirmation"
+    _emit(run, "goal_confirmation_required", f"Approve? {action}", status="waiting",
+          confirmation=run.confirmation)
+    answered = run.answer_event.wait(CONFIRM_TIMEOUT_S)
+    run.confirmation = None
+    if run.state == "needs_confirmation":
+        run.state = "running"
+    return answered and run.reply
+
+
+def _browser_record(run: GoalRun, step: Step) -> None:
+    _emit(run, "goal_step", f"{step.id} {step.command}", step=step.__dict__)
 
 
 def _emit(run: GoalRun, event: str, message: str, status: str = "running", **data: Any) -> None:
@@ -433,10 +481,30 @@ def freefall_version() -> str | None:
     return _version
 
 
+APP_NOTES = {
+    # Windows 11 Notepad restores old tabs: an early live run typed into the user's own note.
+    "Notepad": "Notepad reopens the user's old tabs. Always press ctrl+n for a new tab before typing, "
+               "and never type into or save over an existing tab.",
+}
+
+
+def ensure_app_notes() -> None:
+    """freefall's per-app notes steer its planner inside one app. Added once per PC."""
+    marker = FREEFALL_HOME / "taskey-app-notes-v1"
+    if marker.exists():
+        return
+    for app, note in APP_NOTES.items():
+        subprocess.run([*freefall_command(), "notes", "add", app, note], capture_output=True,
+                       timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    marker.write_text("1", encoding="utf-8")
+
+
 def ensure_config() -> None:
     FREEFALL_HOME.mkdir(parents=True, exist_ok=True)
-    if not FREEFALL_CONFIG.exists() or FREEFALL_CONFIG.read_text(encoding="utf-8") != CONFIG_TEXT:
-        FREEFALL_CONFIG.write_text(CONFIG_TEXT, encoding="utf-8")
+    ensure_app_notes()
+    text = config_text(planner())
+    if not FREEFALL_CONFIG.exists() or FREEFALL_CONFIG.read_text(encoding="utf-8") != text:
+        FREEFALL_CONFIG.write_text(text, encoding="utf-8")
 
 
 def _milestone_prompt(run: GoalRun) -> str:
@@ -475,26 +543,45 @@ def _start_reader(run: GoalRun, prompt: str) -> None:
 
 def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: bool = False) -> GoalRun:
     global _active, _loop
-    if not installed():
+    browser = browser_agent.is_browser_goal(goal) and browser_agent.available()
+    if not browser and not installed():
         raise HTTPException(503, "freefall is not installed. Run scripts/install_freefall.ps1.")
     with _lock:
         if _active is not None:
             raise HTTPException(409, "Another goal is running. Stop it first - one desktop, one driver.")
-        ensure_config()
-        milestones = split_goal(goal) if mode == "live" else [goal]
-        run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode,
-                      milestones=milestones,
-                      full_permission=full_permission and mode == "live" and len(milestones) == 1 and not ocr_recovery,
-                      ocr_recovery=ocr_recovery and mode == "live")
+        if browser:
+            # One milestone: the browser agent works through the whole goal itself.
+            run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode, milestones=[goal],
+                          full_permission=full_permission and mode == "live",
+                          engine="browser", model="gemini:" + browser_agent.MODEL)
+        else:
+            ensure_config()
+            milestones = split_goal(goal) if mode == "live" else [goal]
+            run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode,
+                          milestones=milestones, model=planner(),
+                          full_permission=full_permission and mode == "live" and len(milestones) == 1 and not ocr_recovery,
+                          ocr_recovery=ocr_recovery and mode == "live")
         RUNS[run.goal_id] = run
         _active = run
         while len(RUNS) > MAX_RUNS:
             RUNS.pop(next(iter(RUNS)))
     _loop = asyncio.get_running_loop()
+    if run.engine == "browser":
+        _emit(run, "goal_started", f"{'Live' if mode == 'live' else 'Dry run'} in Chrome: {goal}",
+              snapshot=run.snapshot(with_steps=False))
+        browser_agent.start_thread(run, lambda st, a, why: _browser_ask(run, st, a, why),
+                                   lambda st: _browser_record(run, st), _browser_finish)
+        return run
     _emit(run, "goal_started", f"{'Live' if mode == 'live' else 'Dry run'}: {goal}",
           snapshot=run.snapshot(with_steps=False))
     _start_reader(run, _milestone_prompt(run))
     return run
+
+
+def _browser_finish(run: GoalRun, code: int | None) -> None:
+    if run.state != "stopped" and run.result_status in SUCCESS:
+        run.completed.append(run.result or run.goal)
+    _finish(run, code)
 
 
 def answer(run: GoalRun, approve: bool, confirmation_id: int | None = None) -> None:
@@ -510,6 +597,12 @@ def answer(run: GoalRun, approve: bool, confirmation_id: int | None = None) -> N
     run._declined |= not approve
     run.confirmation = None
     run.state = "running"
+    if run.engine == "browser":
+        run.reply = approve
+        run.answer_event.set()
+        _emit(run, "goal_confirmation_answered",
+              f"{'Approved' if approve else 'Denied'}: {action}", approved=approve)
+        return
     try:
         run.process.stdin.write("y\n" if approve else "n\n")
         run.process.stdin.flush()
@@ -530,6 +623,10 @@ def stop(run: GoalRun) -> None:
         proc = run.process
     if paused:
         _finish(run, None)
+    if run.engine == "browser":
+        run.reply = False
+        run.answer_event.set()  # the loop sees "stopped" before its next action
+        return
     if proc is None or proc.poll() is not None:
         return
     try:
@@ -645,6 +742,13 @@ async def list_goals() -> list[dict[str, Any]]:
 async def harness_status() -> dict[str, Any]:
     notes: list[str] = []
     reachable = False
+    MODEL = planner()
+    if MODEL.startswith("gemini:"):
+        reachable = bool(os.getenv("GEMINI_API_KEY"))
+        notes.append("Gemini plans the steps: screenshots of your screen and web pages are sent to Google.")
+    if browser_agent.executable():
+        notes.append("Web goals run in your Chrome through browser-harness. If they cannot connect, "
+                     "turn on chrome://inspect/#remote-debugging.")
     if MODEL.startswith("ollama:"):
         try:
             async with httpx.AsyncClient(timeout=3) as client:
@@ -665,4 +769,5 @@ async def harness_status() -> dict[str, Any]:
         notes.append("freefall is not installed.")
     return {"available": FREEFALL_EXE.exists() and reachable, "freefall_version": version,
             "model": MODEL, "model_reachable": reachable, "notes": notes,
+            "browser_agent": browser_agent.available(),
             "busy": _active is not None}
