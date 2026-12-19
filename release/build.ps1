@@ -1,0 +1,25 @@
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Set-Location (Split-Path $PSScriptRoot)
+$python = ".venv/Scripts/python.exe"
+$version = & $python -c "import sys; sys.path.insert(0,'backend'); from services.updates import VERSION;print(VERSION)"
+$compiler = '.cache/inno/tools/ISCC.exe'
+if (!(Test-Path $compiler)) {
+    New-Item -ItemType Directory -Force .cache | Out-Null
+    Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' -OutFile .cache/inno.zip
+    if ((Get-FileHash .cache/inno.zip).Hash -ne 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4') { throw "Unexpected compiler archive" }
+    Expand-Archive .cache/inno.zip -DestinationPath .cache/inno
+}
+Copy-Item frontend/node_modules/@fontsource-variable/dm-sans/LICENSE frontend/public/DM-Sans-LICENSE.txt
+Copy-Item frontend/node_modules/@fontsource-variable/fraunces/LICENSE frontend/public/Fraunces-LICENSE.txt
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo /target:winexe /platform:x64 /reference:System.Management.dll /out:.cache\CloseTaskey.exe release\CloseTaskey.cs
+npm run build --prefix frontend
+& $python -m PyInstaller --noconfirm --windowed --name Taskey --icon ../release/taskey.ico --distpath .cache/dist --workpath .cache/build --specpath .cache --paths backend --hidden-import win32crypt --hidden-import win32gui --hidden-import win32process --collect-data airportsdata --collect-submodules tiktoken_ext --add-data "../frontend/dist:web" --add-data "../backend/services/update.pub:services" backend/desktop.py
+& $compiler /Qp "/DVersion=$version" release/taskey.iss
+Copy-Item download/* release/public/
+Copy-Item frontend/public/*-LICENSE.txt release/public/
+Copy-Item frontend/public/art/positano.jpg,frontend/public/favicon.svg release/public/
+Copy-Item frontend/node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2 release/public/serif.woff2
+Copy-Item frontend/node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2 release/public/sans.woff2
+& $python release/sign.py $version release/public

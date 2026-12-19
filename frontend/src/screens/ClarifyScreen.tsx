@@ -43,7 +43,7 @@ function Field({
     <div>
       <div className="mb-2 flex items-baseline justify-between">
         <SectionLabel>{label}</SectionLabel>
-        {hint && <span className="text-[10px] text-muted/45">{hint}</span>}
+        {hint && <span className="text-[10px] text-muted">{hint}</span>}
       </div>
       {children}
     </div>
@@ -67,7 +67,7 @@ function Counter({
     <div className="flex h-11 items-center justify-between rounded-xl border border-line-strong bg-bg/40 px-2">
       <button
         onClick={() => onChange(Math.max(min, value - 1))}
-        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.06] hover:text-text"
+        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent/5 hover:text-text"
       >
         <Minus size={13} strokeWidth={2.2} />
       </button>
@@ -76,7 +76,7 @@ function Counter({
       </span>
       <button
         onClick={() => onChange(Math.min(max, value + 1))}
-        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.06] hover:text-text"
+        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent/5 hover:text-text"
       >
         <Plus size={13} strokeWidth={2.2} />
       </button>
@@ -90,7 +90,7 @@ function DateInput({ value, onChange }: { value: string; onChange: (v: string) =
       <Calendar
         size={14}
         strokeWidth={1.8}
-        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted/60"
+        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
       />
       <input
         type="date"
@@ -202,7 +202,7 @@ export function ClarifyScreen() {
           <Field key={key} label="Total budget" hint={money(val<number>('budget_total', 0) || null, (requirements.currency as string) ?? 'INR')}>
             <div className="rounded-xl border border-line-strong bg-bg/40 px-3.5 py-3">
               <div className="flex items-center gap-2.5">
-                <Wallet size={14} strokeWidth={1.8} className="text-muted/60" />
+                <Wallet size={14} strokeWidth={1.8} className="text-muted" />
                 <input
                   type="range"
                   min={10000}
@@ -210,10 +210,10 @@ export function ClarifyScreen() {
                   step={5000}
                   value={val<number>('budget_total', 80000)}
                   onChange={(e) => set('budget_total', Number(e.target.value))}
-                  className="h-1 w-full appearance-none rounded-full bg-white/10 accent-[#818CF8]"
+                  className="h-1 w-full appearance-none rounded-full bg-white/10 accent-[#11695f]"
                 />
               </div>
-              <div className="tabnum mt-2 flex justify-between text-[10px] text-muted/45">
+              <div className="tabnum mt-2 flex justify-between text-[10px] text-muted">
                 <span>{money(10000, (requirements.currency as string) ?? 'INR', { compact: true })}</span>
                 <span className="text-accent">
                   {money(val<number>('budget_total', 80000), (requirements.currency as string) ?? 'INR')}
@@ -251,12 +251,12 @@ export function ClarifyScreen() {
         return (
           <Field key={key} label="City">
             <div className="relative">
-              <MapPin size={14} strokeWidth={1.8} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted/60" />
+              <MapPin size={14} strokeWidth={1.8} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
               <input
                 value={val('city', '')}
                 onChange={(e) => set('city', e.target.value)}
                 placeholder="e.g. London"
-                className="h-11 w-full rounded-xl border border-line-strong bg-bg/40 pl-10 pr-3 text-[13px] tracking-tight text-text outline-none transition-colors placeholder:text-muted/35 focus:border-accent/45"
+                className="h-11 w-full rounded-xl border border-line-strong bg-bg/40 pl-10 pr-3 text-[13px] tracking-tight text-text outline-none transition-colors placeholder:text-muted focus:border-accent/45"
               />
             </div>
           </Field>
@@ -268,7 +268,7 @@ export function ClarifyScreen() {
               value={val('attractions', '') as unknown as string}
               onChange={(e) => set('attractions', e.target.value)}
               placeholder="London Eye, British Museum"
-              className="h-11 w-full rounded-xl border border-line-strong bg-bg/40 px-3.5 text-[13px] tracking-tight text-text outline-none transition-colors placeholder:text-muted/35 focus:border-accent/45"
+              className="h-11 w-full rounded-xl border border-line-strong bg-bg/40 px-3.5 text-[13px] tracking-tight text-text outline-none transition-colors placeholder:text-muted focus:border-accent/45"
             />
           </Field>
         )
@@ -350,7 +350,7 @@ export function ClarifyScreen() {
                     className="group rounded-xl border border-line bg-bg/30 px-3 py-2.5 transition-colors hover:border-line-strong"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[9.5px] font-medium uppercase tracking-[0.16em] text-muted/55">
+                      <span className="text-[9.5px] font-medium uppercase tracking-[0.16em] text-muted">
                         {prettyField(k)}
                       </span>
                       <button
@@ -358,7 +358,7 @@ export function ClarifyScreen() {
                           setEditing(isEditing ? null : k)
                           if (!isEditing) setEdits((e) => ({ ...e, [k]: display }))
                         }}
-                        className="text-muted/35 opacity-0 transition-all group-hover:opacity-100 hover:text-accent"
+                        className="text-muted opacity-0 transition-all group-hover:opacity-100 hover:text-accent"
                         title="Correct this"
                       >
                         {isEditing ? <Check size={11} strokeWidth={2.4} /> : <Pencil size={11} strokeWidth={2} />}
@@ -388,7 +388,7 @@ export function ClarifyScreen() {
         <Panel className="p-5">
           <div className="mb-4 flex items-baseline justify-between">
             <SectionLabel>Missing details</SectionLabel>
-            <span className="tabnum text-[10px] text-muted/45">
+            <span className="tabnum text-[10px] text-muted">
               {missing.filter((k) => draft[k] !== undefined).length}/{missing.length} answered
             </span>
           </div>
@@ -435,7 +435,7 @@ export function ClarifyScreen() {
           )}
 
           <div className="mt-6 flex items-center justify-between gap-4">
-            <span className="text-[11px] text-muted/50">
+            <span className="text-[11px] text-muted">
               {ready ? 'Ready — research begins immediately.' : 'Fill the gaps above to begin research.'}
             </span>
             <Button variant="primary" icon={ArrowRight} disabled={!ready || busy || !taskId} onClick={() => void submit()}>

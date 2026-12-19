@@ -17,7 +17,7 @@ export function GuardTrail({ checkout }: { checkout: Checkout }) {
         <Lock size={12} strokeWidth={2} className="text-accent" />
         <SectionLabel>Automation guard · audit trail</SectionLabel>
       </div>
-      <p className="mb-4 text-[10.5px] leading-relaxed text-muted/60">
+      <p className="mb-4 text-[10.5px] leading-relaxed text-muted">
         Every navigation step was checked by deterministic code with a fixed table of permitted
         transitions. The model never decided where to stop.
       </p>
@@ -56,9 +56,9 @@ export function GuardTrail({ checkout }: { checkout: Checkout }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="text-[11.5px] tracking-tight text-text/90">{s.action}</code>
                   <Pill tone={stop ? 'error' : 'success'}>{s.decision}</Pill>
-                  {s.stage && <span className="text-[10px] text-muted/45">{s.stage}</span>}
+                  {s.stage && <span className="text-[10px] text-muted">{s.stage}</span>}
                 </div>
-                <div className="mt-0.5 text-[11px] leading-relaxed text-muted/70">{s.reason}</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-muted">{s.reason}</div>
               </div>
             </motion.li>
           )
@@ -102,12 +102,12 @@ export function BoundaryShots({ checkout }: { checkout: Checkout }) {
         <Camera size={12} strokeWidth={2} className="text-accent2" />
         <SectionLabel>Provider page at the boundary</SectionLabel>
       </div>
-      <p className="mb-4 text-[10.5px] leading-relaxed text-muted/60">
+      <p className="mb-4 text-[10.5px] leading-relaxed text-muted">
         Captured by the Verification agent on the live page, not a mock-up.
       </p>
 
       {usable.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[11px] text-muted/55">
+        <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[11px] text-muted">
           The capture could not be loaded from the backend.
         </div>
       ) : (
@@ -127,7 +127,7 @@ export function BoundaryShots({ checkout }: { checkout: Checkout }) {
                 onError={() => setFailed((f) => ({ ...f, [s]: true }))}
                 className="h-40 w-full bg-elevated object-cover object-top opacity-90 transition-opacity group-hover:opacity-100"
               />
-              <div className="truncate border-t border-line px-3 py-2 text-[10px] text-muted/60">{s}</div>
+              <div className="truncate border-t border-line px-3 py-2 text-[10px] text-muted">{s}</div>
             </a>
           ))}
         </div>

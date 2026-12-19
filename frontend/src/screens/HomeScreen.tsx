@@ -1,41 +1,650 @@
-import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { PlaceInput } from '../components/PlaceInput'
+import { AutoBook, Book } from '../components/Wallet'
+import { useState, useRef, useEffect } from 'react'
 import {
-  ArrowUp,
   BedDouble,
-  Mic,
-  MicOff,
   Plane,
+  TrainFront,
+  Utensils,
+  ArrowUpRight,
+  ArrowRight,
+  Mic,
   Sparkles,
-  Train,
-  UtensilsCrossed,
-  type LucideIcon,
+  MapPin,
+  Users,
+  CalendarDays,
+  Search,
+  Heart,
+  LoaderCircle,
+  ChevronDown,
+  Clock,
+  ArrowLeftRight,
+  X,
+  Compass,
 } from 'lucide-react'
-import { TaskeyMark } from '../components/TaskeyMark'
-import { Pill } from '../components/ui'
-import { useRotating } from '../hooks/useTaskeyHooks'
-import { cx } from '../lib/format'
 import { useTaskey } from '../stores/useTaskey'
+import type { Library } from '../components/Header'
+import type { OlostepCall, WorkflowState } from '../types/contract'
+import { request } from '../services/api'
+import './home.css'
 
-const SUGGESTIONS = [
-  'Find me a hotel in London for 5 nights under ₹80,000 total, near the London Eye',
-  'Two rooms in Tokyo, 12–16 April, walking distance to a metro station',
-  '4 nights in Lisbon under €900 with free cancellation and breakfast',
-  'A hotel in Dubai near the Marina for 3 nights, 2 guests, highly rated',
-]
+const modes = { Hotels: BedDouble, Flights: Plane, Trains: TrainFront, Restaurants: Utensils }
+type Category = keyof typeof modes
+type Trip = {
+  budget_total?: number
+  category: Category
+  origin: string
+  destination: string
+  day: string
+  until: string
+  people: number
+  cuisine: string
+  time: string
+}
+type Listing = {
+  over_by?: number
+  offer_id?: string
+  amount?: number
+  name: string
+  detail: string
+  url: string
+}
+type Results = {
+  best_offer?: string
+  basis?: string
+  items: Listing[]
+  links: Record<string, string>
+  notice: string
+  recorded: boolean
+  fetched: string | null
+  call?: OlostepCall
+}
+type Entry = { trip: Trip; listing?: Listing }
+const cards = [
+  { place: 'Kyoto', country: 'Japan', category: 'Hotels', destination: 'Kyoto' },
+  { place: 'Swiss Alps', country: 'Switzerland', category: 'Flights', destination: 'ZRH', origin: 'Delhi' },
+  { place: 'Paris', country: 'France', category: 'Restaurants', destination: 'Paris', cuisine: 'French' },
+  { place: 'Goa', country: 'India', category: 'Trains', destination: 'Goa', origin: 'Mumbai' },
+] as const
+const notes = {
+  Flights:
+    'One-way fares per person from ixigo. Nearby dates are marked separately. Confirm the group total with the airline.',
+  Trains:
+    'Route timetables from ixigo for Indian Railways. Check running days, fares and seats with the provider.',
+  Restaurants:
+    'Google Maps listings. Check table availability for your party and time on OpenTable or with the restaurant.',
+  Hotels: 'Check the latest room rates and availability on Booking.com.',
+}
+function dayAfter(days = 0, from?: string) {
+  const d = from ? new Date(from + 'T12:00:00') : new Date()
+  d.setDate(d.getDate() + days)
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+const pretty = (d: string) =>
+  d
+    ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      })
+    : 'Pick a date'
+const blank = (category: Category): Trip => ({
+  category,
+  origin: '',
+  destination: '',
+  day: dayAfter(7),
+  until: dayAfter(10),
+  people: 2,
+  cuisine: '',
+  time: '19:00',
+})
+const title = (q: Trip) => [q.origin, q.destination].filter(Boolean).join(' → ')
+function useCollection(key: string) {
+  const [list, store] = useState<Entry[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '[]')
+    } catch {
+      return []
+    }
+  })
+  function update(items: Entry[]) {
+    store(items)
+    try {
+      localStorage.setItem(key, JSON.stringify(items))
+    } catch {
+      /* Keep the list available in this window. */
+    }
+  }
+  return [list, update] as const
+}
+function same(a: Entry, b: Entry) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
-const EXAMPLE =
-  'Find me a hotel in London for 5 nights under ₹80,000 total, 2 guests, close to the London Eye and the British Museum.'
+export function HomeScreen({
+  library,
+  onLibrary,
+  onSubmit,
+}: Library & { onSubmit: (text: string, auto: boolean, budget?: number) => void }) {
+  const [auto, setAuto] = useState(true)
+  const [trip, setTrip] = useState(() => blank('Hotels'))
+  const [ask, setAsk] = useState(false)
+  const [saved, setSaved] = useCollection('taskey.saved')
+  const [recent, setRecent] = useCollection('taskey.history')
+  const [results, setResults] = useState<Results>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const { lastError, health, healthError, startTask, applyEvent } = useTaskey()
+  const panel = useRef<HTMLDivElement>(null)
+  const searchBox = useRef<HTMLDivElement>(null)
+  const seq = useRef(0)
+  const { category, day, destination, origin, until, people, cuisine, time } = trip
+  const dining = category === 'Restaurants',
+    hotel = category === 'Hotels',
+    route = !hotel && !dining
+  const Icon = modes[category]
 
-const CATEGORIES: { id: string; label: string; icon: LucideIcon; live: boolean }[] = [
-  { id: 'hotels', label: 'Hotels', icon: BedDouble, live: true },
-  { id: 'flights', label: 'Flights', icon: Plane, live: false },
-  { id: 'trains', label: 'Trains', icon: Train, live: false },
-  { id: 'restaurants', label: 'Restaurants', icon: UtensilsCrossed, live: false },
-]
-
-/* ------------------------------------------------------------------ voice */
-
+  function edit(patch: Partial<Trip>) {
+    seq.current++
+    setBusy(false)
+    setResults(undefined)
+    setError('')
+    setTrip({ ...trip, ...patch })
+  }
+  function choose(q: Trip) {
+    onLibrary(null)
+    setAsk(false)
+    edit(q)
+    searchBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+  useEffect(() => {
+    function home() {
+      seq.current++
+      setTrip(blank('Hotels'))
+      setBusy(false)
+      setAsk(false)
+      setError('')
+      setResults(undefined)
+      panel.current?.scrollTo(0, 0)
+    }
+    window.addEventListener('taskey-home', home)
+    return () => window.removeEventListener('taskey-home', home)
+  }, [])
+  useEffect(() => {
+    if (library) panel.current?.scrollTo(0, 0)
+  }, [library])
+  async function submit() {
+    if (busy) return
+    if (!destination.trim() || (route && !origin.trim())) return setError('Fill in the location fields.')
+    if (route && origin.trim().toLowerCase() === destination.trim().toLowerCase())
+      return setError('Choose two different cities.')
+    if (day < dayAfter() || (hotel && day >= until)) return setError('Check your travel dates.')
+    const id = ++seq.current
+    setBusy(true)
+    setError('')
+    setResults(undefined)
+    setRecent([{ trip }, ...recent.filter((e) => !same(e, { trip }))].slice(0, 15))
+    try {
+      const answer = await request<Results | { task_id: string; state: WorkflowState }>('/search', {
+        method: 'POST',
+        body: JSON.stringify({ ...trip, auto_book: auto, until: hotel ? until : null }),
+      })
+      if (id !== seq.current) return
+      if ('task_id' in answer) {
+        startTask(answer.task_id, answer.state, 'Hotel in ' + destination)
+        return
+      }
+      if (answer.call)
+        applyEvent({
+          event_type: 'olostep_call',
+          task_id: 'search',
+          timestamp: answer.call.started_at,
+          agent_name: 'Olostep',
+          message: category + ' · ' + title(trip),
+          data: { ...answer.call },
+        })
+      setResults(answer)
+      requestAnimationFrame(() => searchBox.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+    } catch (e) {
+      if (id === seq.current)
+        setError(
+          e instanceof Error && e.name !== 'TypeError'
+            ? e.message
+            : 'Couldn’t complete this search. Check the details and your connection, then try again.',
+        )
+    } finally {
+      if (id === seq.current) setBusy(false)
+    }
+  }
+  function heart(entry: Entry) {
+    const active = saved.some((e) => same(e, entry))
+    return (
+      <button
+        className="heart"
+        aria-pressed={active}
+        title={(active ? 'Remove ' : 'Save ') + (entry.listing?.name || title(entry.trip))}
+        onClick={() => setSaved(active ? saved.filter((e) => !same(e, entry)) : [entry, ...saved])}
+      >
+        <Heart size={18} fill={active ? 'currentColor' : 'none'} />
+      </button>
+    )
+  }
+  function dateInput(end = false) {
+    const value = end ? until : day
+    return (
+      <label className="datefield">
+        <CalendarDays />
+        <span>
+          {end ? 'Check-out' : hotel ? 'Check-in' : dining ? 'Date' : 'Departure'}
+          <b>{pretty(value)}</b>
+        </span>
+        <input
+          type="date"
+          min={end ? dayAfter(1, day) : dayAfter()}
+          required
+          value={value}
+          onClick={(e) => {
+            try {
+              e.currentTarget.showPicker()
+            } catch {
+              /* native fallback */
+            }
+          }}
+          onChange={(e) => {
+            const value = e.target.value
+            edit(end ? { until: value } : { day: value, until: until <= value ? dayAfter(1, value) : until })
+          }}
+        />
+      </label>
+    )
+  }
+  const entries = library === 'Recent' ? recent : saved
+  return (
+    <div className="explore scroll-quiet" ref={panel}>
+      <div className="wrap">
+        {library ? (
+          <section className="collection">
+            <div className="section-title">
+              <h2>{library === 'Recent' ? 'Recent searches' : 'Saved trips'}</h2>
+              <button onClick={() => onLibrary(null)}>
+                <X size={18} /> Close
+              </button>
+            </div>
+            {!entries.length && (
+              <p>
+                {library === 'Recent'
+                  ? 'Your last 15 searches will appear here.'
+                  : 'Tap the heart on a destination, search or result to keep it here.'}
+              </p>
+            )}
+            {entries.map((entry, i) => {
+              const I = modes[entry.trip.category]
+              return (
+                <div className="result" key={i}>
+                  <I />
+                  <button className="row-copy" onClick={() => choose(entry.trip)}>
+                    <strong>{entry.listing?.name || title(entry.trip)}</strong>
+                    <span>
+                      {entry.trip.category} · {pretty(entry.trip.day)} · {entry.trip.people} people
+                      {entry.trip.budget_total != null
+                        ? ' · Max ₹' + entry.trip.budget_total.toLocaleString('en-IN')
+                        : ''}{' '}
+                      · Edit search
+                    </span>
+                  </button>
+                  {entry.listing && (
+                    <a href={entry.listing.url} target="_blank" rel="noreferrer">
+                      Open <ArrowUpRight size={16} />
+                    </a>
+                  )}
+                  {library === 'Recent' ? (
+                    <button
+                      title="Delete search"
+                      onClick={() => setRecent(recent.filter((e) => e !== entry))}
+                    >
+                      <X size={16} />
+                    </button>
+                  ) : (
+                    heart(entry)
+                  )}
+                </div>
+              )
+            })}
+          </section>
+        ) : (
+          <>
+            <section className="panorama">
+              <div className="intro">
+                <h1>
+                  Where to <em>next?</em>
+                </h1>
+                <p>Let Taskey find your best match.</p>
+              </div>
+              <button
+                className="location"
+                onClick={() => choose({ ...blank('Hotels'), destination: 'Positano' })}
+              >
+                <MapPin size={14} /> Positano, Italy
+              </button>
+            </section>
+            <div className="finder" ref={searchBox}>
+              <div className="modes">
+                {(Object.keys(modes) as Category[]).map((m) => {
+                  const I = modes[m]
+                  return (
+                    <button
+                      key={m}
+                      aria-pressed={category === m && !ask}
+                      onClick={() => {
+                        if (category !== m) edit({ ...blank(m), budget_total: trip.budget_total })
+                        setAsk(false)
+                      }}
+                    >
+                      <I />
+                      {m}
+                    </button>
+                  )
+                })}
+                <button
+                  className="assistant"
+                  aria-pressed={ask}
+                  onClick={() => {
+                    edit({})
+                    setAsk(!ask)
+                  }}
+                >
+                  <Sparkles />
+                  Ask Taskey
+                </button>
+              </div>
+              {ask ? (
+                <>
+                  <Ask onSubmit={(t) => onSubmit(t, auto, trip.budget_total)} />
+                  <small>
+                    Describe a hotel stay using your local Ollama model and Olostep. For flights, trains and
+                    restaurants, use the tabs above.
+                  </small>
+                </>
+              ) : (
+                <form
+                  id="trip-search"
+                  className="fields"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void submit()
+                  }}
+                >
+                  {route && (
+                    <label>
+                      <MapPin />
+                      <span>
+                        From
+                        <PlaceInput
+                          flight={category === 'Flights'}
+                          placeholder={category === 'Flights' ? 'City or airport' : 'Origin city'}
+                          value={origin}
+                          onChange={(origin) => edit({ origin })}
+                        />
+                      </span>
+                      <button
+                        type="button"
+                        className="swap"
+                        title="Swap route"
+                        onClick={() => edit({ origin: destination, destination: origin })}
+                      >
+                        <ArrowLeftRight size={15} />
+                      </button>
+                    </label>
+                  )}
+                  <label className={route ? '' : 'place'}>
+                    <MapPin />
+                    <span>
+                      {route ? 'To' : dining ? 'Location' : 'Destination'}
+                      <PlaceInput
+                        flight={category === 'Flights'}
+                        placeholder={route ? 'Destination' : dining ? 'City or area' : 'Where are you going?'}
+                        value={destination}
+                        onChange={(destination) => edit({ destination })}
+                      />
+                    </span>
+                  </label>
+                  {dining && (
+                    <label>
+                      <Utensils />
+                      <span>
+                        Cuisine
+                        <input
+                          maxLength={70}
+                          placeholder="Any cuisine"
+                          value={cuisine}
+                          onChange={(e) => edit({ cuisine: e.target.value })}
+                        />
+                      </span>
+                    </label>
+                  )}
+                  {dateInput()}
+                  {hotel && dateInput(true)}
+                  {dining && (
+                    <label>
+                      <Clock />
+                      <span>
+                        Time
+                        <input
+                          type="time"
+                          required
+                          value={time}
+                          onChange={(e) => edit({ time: e.target.value })}
+                        />
+                      </span>
+                    </label>
+                  )}
+                  <label>
+                    <Users />
+                    <span>
+                      {route ? 'Travellers' : 'Guests'}
+                      <select value={people} onChange={(e) => edit({ people: Number(e.target.value) })}>
+                        {Array.from({ length: 9 }, (_, i) => (
+                          <option key={i} value={i + 1}>
+                            {i + 1} {dining ? 'guest' : 'adult'}
+                            {i ? 's' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                    <ChevronDown size={15} />
+                  </label>
+                  <button className="primary" disabled={busy}>
+                    {busy ? <LoaderCircle className="animate-spin" /> : auto ? <Sparkles /> : <Search />}
+                    {busy ? 'Searching' : auto ? 'Auto-book' : 'Search'}
+                  </button>
+                </form>
+              )}
+              <div className="auto-line">
+                <label>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={auto}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setAuto(e.target.checked)
+                      edit({})
+                    }}
+                  />
+                  Auto-book
+                </label>
+                <label className="trip-cap">
+                  Max total
+                  <span>
+                    ₹
+                    <input
+                      form="trip-search"
+                      aria-label="Maximum group total in rupees"
+                      type="number"
+                      step={1}
+                      min={1}
+                      max={Number.MAX_SAFE_INTEGER}
+                      inputMode="numeric"
+                      placeholder="No limit"
+                      value={trip.budget_total ?? ''}
+                      onChange={(e) =>
+                        edit({ budget_total: e.target.value === '' ? undefined : Number(e.target.value) })
+                      }
+                    />
+                  </span>
+                </label>
+                <div className="trip-hint">
+                  <strong>
+                    {trip.budget_total != null
+                      ? '₹' + trip.budget_total.toLocaleString('en-IN') + ' max · '
+                      : ''}
+                    {ask || hotel
+                      ? 'All guests and nights, including estimated local travel'
+                      : dining
+                        ? 'Group deposit only · ₹500 per guest'
+                        : 'One way · all ' + people + (people === 1 ? ' traveller' : ' travellers')}
+                  </strong>
+                  <span>
+                    {auto
+                      ? (ask || hotel
+                          ? 'Top eligible stay'
+                          : dining
+                            ? 'Highest rated listing'
+                            : category === 'Trains'
+                              ? 'Fastest listed train'
+                              : 'Exact-date fare') + ' · Automatic payment and invoice.'
+                      : 'Choose a result yourself.'}{' '}
+                    Simulated only.
+                  </span>
+                </div>
+              </div>
+              {(error || lastError) && (
+                <p className="text-error mt-3 text-sm" role="alert">
+                  {error || lastError}
+                </p>
+              )}
+            </div>
+            {busy ? (
+              <div role="status" className="waiting">
+                Looking up {category.toLowerCase()} via Olostep…{' '}
+                <button onClick={() => edit({})}>Dismiss</button>
+              </div>
+            ) : results ? (
+              <section className="matches" aria-live="polite">
+                <div className="section-title">
+                  <h2>{title(trip)}</h2>
+                  {heart({ trip })}
+                  <button className="ml-auto" onClick={() => setResults(undefined)}>
+                    Close <X size={16} />
+                  </button>
+                </div>
+                <p>
+                  {pretty(day)} · {dining ? time + ' · ' : ''}
+                  {people} {people === 1 ? 'person' : 'people'} · {notes[category]}
+                </p>
+                {results.fetched && (
+                  <p>
+                    {results.recorded ? 'Recorded' : 'Fetched'} via Olostep ·{' '}
+                    {new Date(results.fetched).toLocaleString()}
+                  </p>
+                )}
+                <AutoBook id={results.best_offer} />
+                {results.basis && <p>{results.basis}</p>}
+                {results.notice && <p className="notice">{results.notice}</p>}
+                <div className="links">
+                  {Object.entries(results.links).map(([name, url]) => (
+                    <a href={url} target="_blank" rel="noreferrer" key={name}>
+                      {name}
+                      <ArrowUpRight size={15} />
+                    </a>
+                  ))}
+                </div>
+                {results.items.map((listing, i) => (
+                  <div className="result" key={i}>
+                    <Icon />
+                    <div className="row-copy">
+                      <strong>{listing.name}</strong>
+                      <span>{listing.detail}</span>
+                      {listing.over_by != null && (
+                        <span className="over-cap">
+                          ₹{listing.amount?.toLocaleString('en-IN')} total · ₹
+                          {listing.over_by.toLocaleString('en-IN')} over budget
+                        </span>
+                      )}
+                    </div>
+                    {listing.offer_id && <Book id={listing.offer_id} amount={listing.amount} />}
+                    {heart({
+                      trip,
+                      listing: { name: listing.name, detail: listing.detail, url: listing.url },
+                    })}
+                    <a href={listing.url} target="_blank" rel="noreferrer">
+                      View <ArrowUpRight size={16} />
+                    </a>
+                  </div>
+                ))}
+              </section>
+            ) : (
+              <section className="ideas">
+                <div className="section-title">
+                  <h2>Trip inspiration</h2>
+                  <span>
+                    <Compass size={16} /> Explore by experience
+                  </span>
+                </div>
+                <div className="postcards">
+                  {cards.map(({ place, country, ...preset }, i) => {
+                    const I = modes[preset.category]
+                    const q = { ...blank(preset.category), ...preset }
+                    return (
+                      <article key={place}>
+                        <button className="postcard" onClick={() => choose(q)}>
+                          <span className={'picture scene' + i} />
+                          <span className="caption">
+                            <strong>{place}</strong>
+                            <small>{country}</small>
+                            <span>
+                              <I size={15} />
+                              {preset.category}
+                            </span>
+                          </span>
+                        </button>
+                        {heart({ trip: q })}
+                      </article>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+            <footer className="byline">
+              <span>
+                <i className={health && !healthError ? 'connected' : ''} />
+                {health && !healthError ? 'Connected' : 'Checking connection'} · Powered by Olostep
+              </span>
+              <span>
+                <a
+                  target="_blank"
+                  rel="noreferrer"
+                  href="https://commons.wikimedia.org/wiki/File:Positano_Panorama_Mai_2018.jpg"
+                >
+                  Positano · Raymondlafourchette
+                </a>{' '}
+                ·{' '}
+                <a target="_blank" rel="noreferrer" href="https://creativecommons.org/licenses/by-sa/4.0/">
+                  CC BY-SA 4.0
+                </a>
+              </span>
+              <span>Taskey {health?.version}</span>
+            </footer>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 type SpeechRecognitionLike = {
   continuous: boolean
   interimResults: boolean
@@ -48,7 +657,10 @@ type SpeechRecognitionLike = {
 }
 
 function getRecognition(): SpeechRecognitionLike | null {
-  const w = window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike; SpeechRecognition?: new () => SpeechRecognitionLike }
+  const w = window as unknown as {
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike
+    SpeechRecognition?: new () => SpeechRecognitionLike
+  }
   const Ctor = w.webkitSpeechRecognition ?? w.SpeechRecognition
   if (!Ctor) return null
   try {
@@ -58,26 +670,12 @@ function getRecognition(): SpeechRecognitionLike | null {
   }
 }
 
-/* ------------------------------------------------------------------ screen */
-
-export function HomeScreen({ onSubmit }: { onSubmit: (text: string) => void }) {
+function Ask({ onSubmit }: { onSubmit: (text: string) => void }) {
   const submitting = useTaskey((s) => s.submitting)
-  const lastError = useTaskey((s) => s.lastError)
   const [text, setText] = useState('')
   const [listening, setListening] = useState(false)
   const [voiceSupported] = useState(() => getRecognition() !== null)
   const recog = useRef<SpeechRecognitionLike | null>(null)
-  const ta = useRef<HTMLTextAreaElement | null>(null)
-
-  const placeholder = useRotating(SUGGESTIONS, 3600, text.length > 0 || listening)
-
-  useEffect(() => {
-    const el = ta.current
-    if (!el) return
-    el.style.height = '0px'
-    el.style.height = `${Math.min(170, Math.max(26, el.scrollHeight))}px`
-  }, [text])
-
   useEffect(() => () => recog.current?.stop(), [])
 
   const toggleMic = () => {
@@ -108,196 +706,31 @@ export function HomeScreen({ onSubmit }: { onSubmit: (text: string) => void }) {
     }
   }
 
-  const send = () => {
-    const value = text.trim()
-    if (!value || submitting) return
-    onSubmit(value)
-  }
-
   return (
-    <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
-      {/* hero */}
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, ease: [0.3, 0, 0, 1] }}
-        className="flex flex-col items-center"
-      >
-        <div className="relative mb-7">
-          <div className="pointer-events-none absolute inset-0 -m-6 rounded-full bg-accent/12 blur-2xl" />
-          <TaskeyMark size={40} className="relative text-text" animated />
-        </div>
-
-        <h1 className="text-center text-[44px] font-light leading-[1.05] tracking-[-0.03em] text-text">
-          Where are we going?
-        </h1>
-        <p className="mt-4 max-w-[46ch] text-center text-[14px] leading-relaxed text-muted">
-          Tell Taskey what you need. We&rsquo;ll handle the search.
-        </p>
-      </motion.div>
-
-      {/* command bar — the visual focus of the screen */}
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, delay: 0.1, ease: [0.3, 0, 0, 1] }}
-        className="relative mt-11 w-full max-w-[720px]"
-      >
-        <div className="pointer-events-none absolute inset-x-10 -bottom-6 h-16 rounded-full bg-accent/14 blur-3xl" />
-        <div
-          className={cx(
-            'relative rounded-[20px] border bg-surface/80 p-2.5 pl-5 shadow-float backdrop-blur-md transition-all duration-300',
-            listening ? 'border-accent2/45' : 'border-line-strong focus-within:border-accent/45',
-          )}
-        >
-          <div className="flex items-end gap-3">
-            <div className="relative min-w-0 flex-1 self-center py-1">
-              <textarea
-                ref={ta}
-                value={text}
-                rows={1}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    send()
-                  }
-                }}
-                className="scroll-quiet w-full bg-transparent text-[15px] leading-[1.6] tracking-tight text-text outline-none placeholder:text-transparent"
-                placeholder={placeholder}
-                aria-label="Describe your trip"
-              />
-              {text.length === 0 && (
-                <div className="pointer-events-none absolute inset-0 flex items-center pr-2">
-                  <AnimatePresence mode="wait">
-                    <motion.span
-                      key={placeholder}
-                      initial={{ opacity: 0, y: 7 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -7 }}
-                      transition={{ duration: 0.4, ease: [0.3, 0, 0, 1] }}
-                      className="block truncate text-[15px] leading-[1.6] tracking-tight text-muted/45"
-                    >
-                      {listening ? 'Listening…' : placeholder}
-                    </motion.span>
-                  </AnimatePresence>
-                </div>
-              )}
-            </div>
-
-            <button
-              onClick={toggleMic}
-              disabled={!voiceSupported}
-              title={
-                voiceSupported
-                  ? listening
-                    ? 'Stop dictation'
-                    : 'Dictate your request'
-                  : 'Voice input is unavailable in this browser'
-              }
-              className={cx(
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-all',
-                !voiceSupported && 'cursor-not-allowed border-line text-muted/30',
-                voiceSupported && !listening && 'border-line-strong text-muted hover:text-text hover:bg-white/[0.04]',
-                listening && 'border-accent2/50 bg-accent2/12 text-accent2',
-              )}
-            >
-              {voiceSupported ? <Mic size={15} strokeWidth={1.9} /> : <MicOff size={15} strokeWidth={1.9} />}
-              {listening && (
-                <motion.span
-                  className="absolute h-10 w-10 rounded-xl border border-accent2/40"
-                  animate={{ scale: [1, 1.35], opacity: [0.7, 0] }}
-                  transition={{ duration: 1.5, repeat: Infinity }}
-                />
-              )}
-            </button>
-
-            <button
-              onClick={send}
-              disabled={!text.trim() || submitting}
-              title="Send to Taskey (Enter)"
-              className={cx(
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all duration-200',
-                text.trim() && !submitting
-                  ? 'bg-accent text-[#0B0D14] shadow-[0_10px_28px_-12px_rgba(129,140,248,0.9)] hover:bg-accent/90'
-                  : 'border border-line bg-elevated/60 text-muted/40',
-              )}
-            >
-              {submitting ? (
-                <motion.span
-                  className="h-3.5 w-3.5 rounded-full border-[1.5px] border-current border-t-transparent"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 0.8, repeat: Infinity, ease: 'linear' }}
-                />
-              ) : (
-                <ArrowUp size={16} strokeWidth={2.2} />
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-3 flex items-center justify-between px-1">
-          <button
-            onClick={() => {
-              setText(EXAMPLE)
-              ta.current?.focus()
-            }}
-            className="group inline-flex max-w-full items-center gap-2 rounded-full border border-line px-3 py-1.5 text-left text-[11.5px] text-muted transition-all hover:border-line-strong hover:text-text"
-          >
-            <Sparkles size={11} strokeWidth={1.9} className="shrink-0 text-accent/70" />
-            <span className="truncate">Try: a hotel in London, 5 nights, under ₹80,000</span>
-          </button>
-          <span className="hidden shrink-0 pl-4 text-[10.5px] text-muted/45 sm:block">
-            Enter to send · Shift + Enter for a new line
-          </span>
-        </div>
-
-        {lastError && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mt-4 rounded-xl border border-error/30 bg-error/8 px-4 py-2.5 text-[12px] text-error"
-          >
-            {lastError}
-          </motion.div>
-        )}
-      </motion.div>
-
-      {/* capabilities */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.8, delay: 0.3 }}
-        className="mt-14 flex flex-wrap items-center justify-center gap-2.5"
-      >
-        {CATEGORIES.map(({ id, label, icon: Icon, live }) => (
-          <div
-            key={id}
-            title={live ? 'Available now' : 'Planned capability — not yet connected to any provider'}
-            className={cx(
-              'inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-[12px] transition-colors',
-              live
-                ? 'border-accent/30 bg-accent/8 text-text'
-                : 'border-line bg-surface/40 text-muted/55',
-            )}
-          >
-            <Icon size={13} strokeWidth={1.8} className={live ? 'text-accent' : 'text-muted/45'} />
-            <span className={live ? 'font-medium' : ''}>{label}</span>
-            {live ? (
-              <Pill tone="accent" className="ml-0.5">
-                Live
-              </Pill>
-            ) : (
-              <span className="ml-0.5 rounded-full border border-line px-1.5 py-[1px] text-[9px] uppercase tracking-[0.12em] text-muted/45">
-                Planned
-              </span>
-            )}
-          </div>
-        ))}
-      </motion.div>
-      <p className="mt-3.5 text-[10.5px] text-muted/40">
-        Hotels is the only connected capability. Flights, trains and restaurants are not implemented.
-      </p>
-    </div>
+    <form
+      id="trip-search"
+      className="ask"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (text.trim()) onSubmit(text.trim())
+      }}
+    >
+      <input
+        autoFocus
+        required
+        aria-label="Describe your hotel stay"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={listening ? 'Listening…' : 'A hotel in London for two, five nights under ₹80,000…'}
+      />
+      {voiceSupported && (
+        <button type="button" title="Dictate" aria-pressed={listening} onClick={toggleMic}>
+          <Mic />
+        </button>
+      )}
+      <button className="primary" disabled={submitting}>
+        Ask Taskey <ArrowRight size={17} />
+      </button>
+    </form>
   )
 }

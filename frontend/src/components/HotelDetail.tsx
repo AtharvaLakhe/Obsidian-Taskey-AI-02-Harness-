@@ -42,13 +42,13 @@ export function unconfirmedTotal(h: Hotel) {
 }
 
 export function Rating({ hotel }: { hotel: Hotel }) {
-  if (hotel.rating == null) return <span className="text-[11px] text-muted/50">No rating published</span>
+  if (hotel.rating == null) return <span className="text-[11px] text-muted">No rating published</span>
   return (
     <span className="tabnum inline-flex items-center gap-1.5 text-[12px] text-text/90">
       <Star size={11} strokeWidth={2} className="text-warning" />
       {hotel.rating.toFixed(2)}
       {hotel.review_count != null && (
-        <span className="text-[10.5px] text-muted/55">
+        <span className="text-[10.5px] text-muted">
           ({hotel.review_count.toLocaleString('en-IN')})
         </span>
       )}
@@ -59,7 +59,7 @@ export function Rating({ hotel }: { hotel: Hotel }) {
 /** Provenance line — required on every hotel we render. */
 export function Provenance({ hotel, className }: { hotel: Hotel; className?: string }) {
   return (
-    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted/55', className)}>
+    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted', className)}>
       <span className="inline-flex items-center gap-1">
         <Clock size={9.5} strokeWidth={2} />
         Retrieved {stamp(hotel.retrieved_at)}
@@ -170,7 +170,7 @@ export function ChargeBreakdown({ hotel }: { hotel: Hotel }) {
         <div className="flex items-baseline justify-between rounded-xl border border-line-strong bg-bg/40 px-3 py-2.5">
           <div>
             <div className="text-[12px] font-medium text-text">Effective total</div>
-            <div className="text-[10px] text-muted/55">
+            <div className="text-[10px] text-muted">
               Taskey ranking figure — includes the estimates listed above
             </div>
           </div>
@@ -190,7 +190,7 @@ function Line({ label, value, note }: { label: string; value: string; note?: str
     <div className="flex items-start justify-between gap-3">
       <dt className="min-w-0 text-[11.5px] text-muted">
         <span className="block truncate">{label}</span>
-        {note && <span className="mt-0.5 block text-[10px] text-muted/45">{note}</span>}
+        {note && <span className="mt-0.5 block text-[10px] text-muted">{note}</span>}
       </dt>
       <dd className="tabnum shrink-0 text-[12px] text-text/90">{value}</dd>
     </div>

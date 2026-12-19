@@ -20,24 +20,29 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   })
   if (!res.ok) {
-    throw new ApiError(`${init?.method ?? 'GET'} ${path} failed (${res.status})`, res.status)
+    const { detail } = await res.json().catch(() => ({}))
+    const reason = typeof detail === 'string' ? detail : detail?.[0]?.msg
+    throw new ApiError(
+      reason || 'Taskey could not complete this request (HTTP ' + res.status + '). Try again.',
+      res.status,
+    )
   }
   return (await res.json()) as T
 }
 
 export const api = {
-  health: () => request<Health>('/health'),
+  health: (signal?: AbortSignal) => request<Health>('/health', { signal, cache: 'no-store' }),
 
-  createTask: (text: string) =>
+  createTask: (text: string, auto_book: boolean, budget_total?: number) =>
     request<{ task_id: string; state: WorkflowState }>('/task', {
       method: 'POST',
-      body: JSON.stringify({ request: text }),
+      body: JSON.stringify({ request: text, auto_book, budget_total }),
     }),
 
   task: (id: string) => request<TaskSnapshot>(`/task/${id}`),
@@ -54,8 +59,7 @@ export const api = {
       body: JSON.stringify({ hotel_id: hotelId }),
     }),
 
-  reject: (id: string) =>
-    request<{ state: WorkflowState }>(`/task/${id}/reject`, { method: 'POST' }),
+  reject: (id: string) => request<{ state: WorkflowState }>(`/task/${id}/reject`, { method: 'POST' }),
 
   /** Only valid in WAITING_FOR_USER. 409s when needs_manual_takeover is true. */
   confirmPrice: (id: string) =>

@@ -37,8 +37,8 @@ _RE = {
     "room_type": re.compile(r"^####\s+(.+?)\s*$", re.M),
     "stay": re.compile(r"(\d+)\s+nights?,\s*(\d+)\s+adults?", re.I),
     # "Original price Rs. 124,966. Current price Rs. 83,977."
-    "price_pair": re.compile(r"Original price\s+Rs\.\s*([\d,]+)\.\s*Current price\s+Rs\.\s*([\d,]+)", re.I),
-    "price_any": re.compile(r"Rs\.\s*([\d,]+)"),
+    "price_pair": re.compile(r"Original price\s+(?:Rs\.?|INR|₹)\s*([\d,]+)\.\s*Current price\s+(?:Rs\.?|INR|₹)\s*([\d,]+)", re.I),
+    "price_any": re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+)"),
     "bed": re.compile(r"^\s{2,}(\d+\s+[a-z ]*bed[a-z]*)\s*$", re.I | re.M),
 }
 

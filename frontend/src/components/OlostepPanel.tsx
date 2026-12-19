@@ -13,41 +13,11 @@ const MODE_TONE: Record<OlostepMode, string> = {
 }
 
 function CreditMeter() {
-  const { credits_used, credits_remaining } = useTaskey((s) => s.olostep)
-  const total = credits_used + credits_remaining
-  const pct = total > 0 ? (credits_used / total) * 100 : 0
-
+  const { credits_used } = useTaskey((s) => s.olostep)
   return (
-    <div>
-      <div className="flex items-baseline justify-between">
-        <SectionLabel>Credit budget</SectionLabel>
-        <div className="tabnum text-[11px] text-muted/70">
-          <span className="text-text">{credits_used.toLocaleString('en-IN')}</span>
-          <span className="px-1 text-muted/40">/</span>
-          <span>{total.toLocaleString('en-IN')}</span>
-        </div>
-      </div>
-
-      <div className="relative mt-2 h-[5px] overflow-hidden rounded-full bg-white/[0.06]">
-        <motion.div
-          className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent2 to-accent"
-          initial={false}
-          animate={{ width: `${Math.max(pct, total > 0 ? 1.5 : 0)}%` }}
-          transition={{ duration: 0.7, ease: [0.3, 0, 0, 1] }}
-        />
-        {pct > 0 && (
-          <motion.div
-            className="absolute inset-y-0 w-10 bg-gradient-to-r from-transparent via-white/25 to-transparent"
-            animate={{ x: ['-40px', '320px'] }}
-            transition={{ duration: 2.6, repeat: Infinity, ease: 'linear' }}
-          />
-        )}
-      </div>
-
-      <div className="tabnum mt-2 flex items-baseline justify-between text-[10px]">
-        <span className="text-muted/55">Remaining</span>
-        <span className="text-accent2">{credits_remaining.toLocaleString('en-IN')}</span>
-      </div>
+    <div className="flex justify-between text-xs">
+      <SectionLabel>Credits used this run</SectionLabel>
+      <span>{credits_used}</span>
     </div>
   )
 }
@@ -74,7 +44,7 @@ function CallRow({ call, index }: { call: OlostepCall; index: number }) {
         >
           {call.mode}
         </span>
-        <code className="truncate text-[10.5px] text-muted/70">{call.endpoint}</code>
+        <code className="truncate text-[10.5px] text-muted">{call.endpoint}</code>
         <div className="ml-auto flex items-center gap-1.5">
           {call.cached && (
             <span className="inline-flex items-center gap-1 rounded-md border border-accent2/40 bg-accent2/12 px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-[0.1em] text-accent2">
@@ -97,25 +67,27 @@ function CallRow({ call, index }: { call: OlostepCall; index: number }) {
 
       {failed && call.error && <div className="mt-1 text-[10.5px] text-error/85">{call.error}</div>}
 
-      <div className="tabnum mt-2 flex items-center gap-3 text-[10px] text-muted/60">
+      <div className="tabnum mt-2 flex items-center gap-3 text-[10px] text-muted">
         <span className={cx(call.cached ? 'text-accent2/80' : 'text-accent/80')}>
           {call.cached ? '0' : call.credits} cr
         </span>
-        <span className="text-muted/25">·</span>
+        <span className="text-muted">·</span>
         <span>{call.latency_ms.toLocaleString('en-IN')} ms</span>
-        <span className="text-muted/25">·</span>
-        <span className={failed ? 'text-error' : call.http_status === 200 ? 'text-success/85' : 'text-warning'}>
+        <span className="text-muted">·</span>
+        <span
+          className={failed ? 'text-error' : call.http_status === 200 ? 'text-success/85' : 'text-warning'}
+        >
           {call.http_status}
         </span>
         {call.rows_extracted != null && call.rows_extracted > 0 && (
           <>
-            <span className="text-muted/25">·</span>
+            <span className="text-muted">·</span>
             <span>{call.rows_extracted} rows</span>
           </>
         )}
         {call.parser_id && (
           <>
-            <span className="text-muted/25">·</span>
+            <span className="text-muted">·</span>
             <span className="truncate">{call.parser_id}</span>
           </>
         )}
@@ -148,14 +120,14 @@ export function OlostepPanel() {
         </div>
         <div className="min-w-0">
           <div className="text-[12.5px] font-medium tracking-tight text-text">Data Layer · Olostep</div>
-          <div className="text-[10px] text-muted/60">Licensed extraction for every provider page</div>
+          <div className="text-[10px] text-muted">Licensed extraction for every provider page</div>
         </div>
         <span
           className={cx(
             'ml-auto rounded-full border px-2 py-[2px] text-[9px] font-medium uppercase tracking-[0.14em]',
             olostep.configured
               ? 'border-success/35 bg-success/10 text-success'
-              : 'border-line-strong text-muted/60',
+              : 'border-line-strong text-muted',
           )}
         >
           {olostep.configured ? 'Connected' : 'Not configured'}
@@ -175,15 +147,15 @@ export function OlostepPanel() {
       <div className="border-t border-line px-4 py-3">
         <div className="mb-2.5 flex items-center justify-between">
           <SectionLabel>Request stream</SectionLabel>
-          <span className="tabnum text-[10px] text-muted/45">
+          <span className="tabnum text-[10px] text-muted">
             {olostep.calls.length > 0 ? `${olostep.calls.length} logged` : 'idle'}
           </span>
         </div>
 
         {calls.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line px-4 py-7 text-center">
-            <div className="text-[11.5px] text-muted/70">No extraction calls yet</div>
-            <div className="mt-1 text-[10px] text-muted/45">
+            <div className="text-[11.5px] text-muted">No extraction calls yet</div>
+            <div className="mt-1 text-[10px] text-muted">
               Each provider page Taskey reads will appear here with its credit cost.
             </div>
           </div>
@@ -214,14 +186,18 @@ function Metric({
 }) {
   return (
     <div className="rounded-xl border border-line bg-bg/40 px-2.5 py-2">
-      <div className="flex items-center gap-1.5 text-[9px] font-medium uppercase tracking-[0.14em] text-muted/55">
+      <div className="flex items-center gap-1.5 text-[9px] font-medium uppercase tracking-[0.14em] text-muted">
         <Icon size={10} strokeWidth={2} />
         {label}
       </div>
-      <div className={cx('tabnum mt-1 text-[16px] font-medium tracking-tight', tone === 'accent2' ? 'text-accent2' : 'text-text')}>
+      <div
+        className={cx(
+          'tabnum mt-1 text-[16px] font-medium tracking-tight',
+          tone === 'accent2' ? 'text-accent2' : 'text-text',
+        )}
+      >
         {value.toLocaleString('en-IN')}
       </div>
     </div>
   )
 }
-

@@ -146,7 +146,7 @@ const initial = {
   trayOpen: false,
   graphOpen: false,
   mapOpen: false,
-  approvalMinimized: false,
+  approvalMinimized: true,
   approvalDismissed: false,
   optimization: 'balanced' as Optimization,
   selectedHotelId: null as string | null,
@@ -169,6 +169,7 @@ export function screenForState(state: WorkflowState, current: Screen): Screen {
     case 'ANALYZING':
     case 'VERIFYING':
       return 'work'
+    case 'WALLET_READY':
     case 'WAITING_FOR_APPROVAL':
       return 'compare'
     case 'PREPARING_CHECKOUT':
@@ -215,16 +216,17 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
       taskId,
       state,
       requirements: { raw_request: request } as Requirements,
-      screen: screenForState(state, 'work'),
-      trayOpen: true,
+      screen: state === 'IDLE' ? 'work' : screenForState(state, 'work'),
+      trayOpen: false,
       connection: 'connecting',
     }),
 
   resumeTask: (taskId, state) =>
-    set({ taskId, state, screen: screenForState(state, 'work'), connection: 'connecting' }),
+    set({ taskId, state, screen: state === 'IDLE' ? 'work' : screenForState(state, 'work'), connection: 'connecting' }),
 
   applySnapshot: (s) =>
     set((prev) => {
+      if (prev.taskId !== s.task_id) return prev
       const byId = new Map(s.agents?.map((a) => [a.id, a]))
       return {
         taskId: s.task_id,
@@ -260,10 +262,11 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
             }
           : prev.olostep,
         llm: s.llm ?? prev.llm,
+        lastError:s.error??null,
         checkout: s.checkout ?? prev.checkout,
         rejected: s.rejected ?? prev.rejected,
         nearMisses: s.near_misses ?? prev.nearMisses,
-        screen: screenForState(s.state ?? prev.state, prev.screen),
+        screen: s.state === 'IDLE' ? 'work' : screenForState(s.state ?? prev.state, prev.screen),
       }
     }),
 
@@ -387,7 +390,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
             ...prev.olostep,
             configured: true,
             calls: [...prev.olostep.calls, call].slice(-120),
-            credits_used: prev.olostep.credits_used + (call.credits ?? 0),
+            credits_used: prev.olostep.credits_used + (call.ok ? call.credits : 0),
             credits_remaining: Math.max(0, prev.olostep.credits_remaining - (call.credits ?? 0)),
             cache_hits: prev.olostep.cache_hits + (call.cached ? 1 : 0),
             rows_extracted: prev.olostep.rows_extracted + (call.rows_extracted ?? 0),
@@ -429,7 +432,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
   setApprovalMinimized: (approvalMinimized) => set({ approvalMinimized }),
   setApprovalDismissed: (approvalDismissed) => set({ approvalDismissed }),
   setOptimization: (optimization) => set({ optimization }),
-  selectHotel: (selectedHotelId) => set({ selectedHotelId }),
+  selectHotel: (selectedHotelId) => set({ selectedHotelId, approvalDismissed: false, approvalMinimized: false }),
   setSubmitting: (submitting) => set({ submitting }),
   setError: (lastError) => set({ lastError }),
   setPaused: (paused) => set({ paused }),

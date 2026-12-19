@@ -66,7 +66,7 @@ function AgentRow({ agent, now }: { agent: Agent; now: number }) {
         <div
           className={cx(
             'mt-[1px] flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border',
-            agent.status === 'pending' ? 'border-line text-muted/45' : 'border-line-strong text-text/85',
+            agent.status === 'pending' ? 'border-line text-muted' : 'border-line-strong text-text/85',
             agent.status === 'running' && 'border-accent/40 text-accent',
             agent.status === 'completed' && 'border-success/30 text-success/90',
             agent.status === 'failed' && 'border-error/40 text-error',
@@ -80,13 +80,13 @@ function AgentRow({ agent, now }: { agent: Agent; now: number }) {
             <span
               className={cx(
                 'truncate text-[12.5px] font-medium tracking-tight',
-                agent.status === 'pending' ? 'text-muted/70' : 'text-text',
+                agent.status === 'pending' ? 'text-muted' : 'text-text',
               )}
             >
               {agent.name}
             </span>
             <StatusDot status={agent.status} />
-            <div className="tabnum ml-auto flex shrink-0 items-center gap-2 text-[10px] text-muted/55">
+            <div className="tabnum ml-auto flex shrink-0 items-center gap-2 text-[10px] text-muted">
               {elapsed != null && <span>{clock(elapsed)}</span>}
               {expandable && (
                 <ChevronDown
@@ -111,7 +111,7 @@ function AgentRow({ agent, now }: { agent: Agent; now: number }) {
               <span
                 className={cx(
                   'truncate text-[11px]',
-                  agent.status === 'failed' ? 'text-error/85' : 'text-muted/75',
+                  agent.status === 'failed' ? 'text-error/85' : 'text-muted',
                 )}
               >
                 {agent.error ??
@@ -160,8 +160,8 @@ function AgentRow({ agent, now }: { agent: Agent; now: number }) {
                   <ul className="scroll-quiet max-h-[180px] space-y-1 overflow-y-auto pr-1">
                     {[...log].reverse().map((e, i) => (
                       <li key={i} className="flex gap-2 text-[10.5px] leading-relaxed">
-                        <span className="tabnum shrink-0 text-muted/40">{timeOfDay(e.timestamp)}</span>
-                        <span className="truncate text-muted/75" title={e.message}>
+                        <span className="tabnum shrink-0 text-muted">{timeOfDay(e.timestamp)}</span>
+                        <span className="truncate text-muted" title={e.message}>
                           {e.message}
                         </span>
                       </li>
@@ -177,7 +177,7 @@ function AgentRow({ agent, now }: { agent: Agent; now: number }) {
                     {agent.allowed_tools.map((t) => (
                       <span
                         key={t}
-                        className="rounded-md border border-line px-1.5 py-[1px] text-[9.5px] text-muted/70"
+                        className="rounded-md border border-line px-1.5 py-[1px] text-[9.5px] text-muted"
                       >
                         {t}
                       </span>
@@ -257,7 +257,7 @@ export function AgentTray() {
             <Gauge size={14} strokeWidth={1.9} className="text-accent" />
             <div className="min-w-0">
               <div className="text-[12.5px] font-medium tracking-tight text-text">Live Agent Tray</div>
-              <div className="truncate text-[10px] text-muted/55">
+              <div className="truncate text-[10px] text-muted">
                 {taskId ? `task ${taskId}` : 'No active task'}
               </div>
             </div>
@@ -275,7 +275,7 @@ export function AgentTray() {
               )}
               <button
                 onClick={() => setTrayOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.05] hover:text-text"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent/5 hover:text-text"
                 title="Close tray"
               >
                 <X size={14} strokeWidth={2} />
@@ -288,7 +288,7 @@ export function AgentTray() {
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <SectionLabel>Agents</SectionLabel>
-                <span className="tabnum text-[10px] text-muted/45">
+                <span className="tabnum text-[10px] text-muted">
                   {agents.filter((a) => a.status === 'completed').length}/{agents.length} complete
                 </span>
               </div>

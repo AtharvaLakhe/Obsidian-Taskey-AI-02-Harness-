@@ -55,7 +55,7 @@ export function PriceChangeCard() {
           <div className="text-[13px] font-medium tracking-tight text-text">
             Taskey caught a price change before you booked
           </div>
-          <div className="text-[10.5px] text-muted/65">
+          <div className="text-[10.5px] text-muted">
             The live provider page does not match the figure from research time.
           </div>
         </div>
@@ -70,7 +70,7 @@ export function PriceChangeCard() {
             </div>
           </div>
 
-          <ArrowRight size={15} strokeWidth={1.8} className="mb-2 text-muted/35" />
+          <ArrowRight size={15} strokeWidth={1.8} className="mb-2 text-muted" />
 
           <div>
             <SectionLabel className="mb-1.5">On the page now</SectionLabel>

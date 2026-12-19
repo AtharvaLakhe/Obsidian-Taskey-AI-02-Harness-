@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { WalletButton } from './Wallet'
+import { KeyForm } from './KeySetup'
+import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Activity, Check, Cpu, Radio, Settings, X } from 'lucide-react'
+import { Heart, History, Activity, Check, Cpu, Radio, Settings, X } from 'lucide-react'
 import { TaskeyWordmark } from './TaskeyMark'
 import { Button, SectionLabel } from './ui'
 import { useTaskey } from '../stores/useTaskey'
-import { api } from '../services/api'
+import { api, request } from '../services/api'
 import { cx } from '../lib/format'
 
 /** Rendered verbatim from /api/health. Honesty requirement. */
@@ -14,10 +16,7 @@ export function RuntimeChip({ className }: { className?: string }) {
   if (!health) {
     return (
       <span
-        className={cx(
-          'inline-flex items-center gap-1.5 text-[11px] tracking-tight text-muted/60',
-          className,
-        )}
+        className={cx('inline-flex items-center gap-1.5 text-[11px] tracking-tight text-muted', className)}
       >
         <Cpu size={12} strokeWidth={1.8} />
         {healthError ? 'Runtime unreachable' : 'Checking runtime…'}
@@ -49,14 +48,12 @@ export function RecordedDataBanner() {
       <span className="text-[11px] font-semibold uppercase tracking-[0.28em] text-warning">
         Recorded data
       </span>
-      <span className="text-[11px] text-warning/70">
-        Results on screen are a replay of an earlier live run. Nothing is being fetched right now.
-      </span>
+      <span className="text-[11px] text-warning/70">Searches use saved Olostep responses.</span>
     </motion.div>
   )
 }
 
-function SettingsPopover({ onClose }: { onClose: () => void }) {
+function SettingsPopover({ onClose, children }: { children: ReactNode; onClose: () => void }) {
   const health = useTaskey((s) => s.health)
   const dataMode = useTaskey((s) => s.dataMode)
   const setDataMode = useTaskey((s) => s.setDataMode)
@@ -81,7 +78,7 @@ function SettingsPopover({ onClose }: { onClose: () => void }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -6, scale: 0.98 }}
       transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-      className="absolute right-0 top-11 z-60 w-[310px] rounded-2xl border border-line-strong bg-elevated/95 p-4 shadow-float backdrop-blur-xl"
+      className="absolute right-0 top-11 z-60 w-[340px] max-w-[92vw] max-h-[78vh] overflow-auto rounded-2xl border border-line-strong bg-elevated/95 p-4 shadow-float backdrop-blur-xl"
     >
       <div className="mb-3 flex items-center justify-between">
         <SectionLabel>Session</SectionLabel>
@@ -119,10 +116,11 @@ function SettingsPopover({ onClose }: { onClose: () => void }) {
           </button>
         ))}
       </div>
-      <p className="mt-2.5 text-[10px] leading-relaxed text-muted/60">
+      <p className="mt-2.5 text-[10px] leading-relaxed text-muted">
         Recorded mode replays a captured run and is labelled on every screen. It is never selected
         automatically.
       </p>
+      {children}
     </motion.div>
   )
 }
@@ -130,65 +128,153 @@ function SettingsPopover({ onClose }: { onClose: () => void }) {
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <span className="text-muted/70">{label}</span>
+      <span className="text-muted">{label}</span>
       <span className="truncate text-right text-text/90">{value}</span>
     </div>
   )
 }
 
-export function Header() {
-  const trayOpen = useTaskey((s) => s.trayOpen)
-  const setTrayOpen = useTaskey((s) => s.setTrayOpen)
-  const setScreen = useTaskey((s) => s.setScreen)
-  const taskId = useTaskey((s) => s.taskId)
-  const agents = useTaskey((s) => s.agents)
-  const [settings, setSettings] = useState(false)
-
-  const running = agents.filter((a) => a.status === 'running').length
-
+export type Library = {
+  library: 'Saved' | 'Recent' | null
+  onLibrary: (name: 'Saved' | 'Recent' | null) => void
+}
+type Release = { current: string; latest: string; available: boolean }
+function Software({ release, check, message }: { release?: Release; check: () => void; message: string }) {
+  const health = useTaskey((s) => s.health)
+  const [install, setInstall] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  async function upgrade() {
+    setDownloading(true)
+    setInstall('Verifying download…')
+    try {
+      await request('/update/' + release?.latest, { method: 'POST' })
+      setInstall('Continue in Setup. Taskey will close before files are replaced.')
+    } catch (error) {
+      setInstall(error instanceof Error ? error.message : 'Download failed. Check again before retrying.')
+    } finally {
+      setDownloading(false)
+    }
+  }
   return (
-    <header className="relative z-50 flex h-16 items-center justify-between px-7">
-      <button
-        onClick={() => setScreen(taskId ? 'work' : 'home')}
-        className="transition-opacity hover:opacity-80"
-        title="Taskey"
-      >
+    <div className="mt-5 space-y-3 text-xs">
+      <KeyForm />
+      <div className="flex items-center justify-between border-t pt-3">
+        Taskey {health?.version}
+        <Button size="sm" onClick={check}>
+          Check for updates
+        </Button>
+      </div>
+      <p role="status">{install || message}</p>
+      {release?.available &&
+        (health?.desktop ? (
+          <Button variant="primary" onClick={() => void upgrade()} disabled={downloading}>
+            {downloading ? 'Downloading…' : 'Install ' + release.latest}
+          </Button>
+        ) : (
+          <a href="https://taskey-travel.vercel.app" target="_blank" rel="noreferrer">
+            Download {release.latest}
+          </a>
+        ))}
+    </div>
+  )
+}
+
+export function Header({ library, onLibrary }: Library) {
+  const { taskId, agents, trayOpen, setTrayOpen, health, reset } = useTaskey()
+  const [settings, setSettings] = useState(false)
+  const [release, setRelease] = useState<Release>()
+  const [message, setMessage] = useState('')
+  const menu = useRef<HTMLDivElement>(null)
+  const running = agents.filter((a) => a.status === 'running').length
+  const check = useCallback(async () => {
+    setMessage('Checking…')
+    try {
+      const data = await request<Release>('/update')
+      setRelease(data)
+      setMessage(data.available ? 'Version ' + data.latest + ' is available.' : 'You’re up to date.')
+    } catch {
+      setMessage('Unable to verify the latest release. Try again later.')
+    }
+  }, [])
+  useEffect(() => {
+    if (!health?.desktop) return
+    const timer = setTimeout(() => void check(), 300)
+    return () => clearTimeout(timer)
+  }, [health?.desktop, check])
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      if (!menu.current?.contains(e.target as Node)) setSettings(false)
+    }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettings(false)
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [])
+  function home() {
+    if (taskId && running && !confirm('Leave this search and stop the current task?')) return
+    if (taskId) void api.stop(taskId).catch(() => {})
+    sessionStorage.removeItem('taskey.task_id')
+    reset()
+    onLibrary(null)
+    window.dispatchEvent(new Event('taskey-home'))
+  }
+  return (
+    <header className="mast relative z-50">
+      <button aria-label="Taskey home" onClick={home}>
         <TaskeyWordmark />
       </button>
-
-      <div className="flex items-center gap-2">
-        <RuntimeChip className="mr-2 hidden md:inline-flex" />
-
-        <button
-          onClick={() => setTrayOpen(!trayOpen)}
-          className={cx(
-            'inline-flex h-9 items-center gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all',
-            trayOpen
-              ? 'border-accent/35 bg-accent/10 text-accent'
-              : 'border-line-strong text-muted hover:text-text hover:bg-white/[0.04]',
-          )}
-        >
-          <Activity size={14} strokeWidth={1.9} />
-          Activity
-          {running > 0 && (
-            <span className="tabnum rounded-full bg-accent/20 px-1.5 text-[10px] text-accent">{running}</span>
-          )}
+      <nav>
+        {taskId ? (
+          <button onClick={home}>New search</button>
+        ) : (
+          <>
+            <button
+              aria-pressed={library === 'Recent'}
+              onClick={() => onLibrary(library === 'Recent' ? null : 'Recent')}
+              title="Recent searches"
+            >
+              <History />
+              <span>Recent</span>
+            </button>
+            <button
+              aria-pressed={library === 'Saved'}
+              onClick={() => onLibrary(library === 'Saved' ? null : 'Saved')}
+              title="Saved"
+            >
+              <Heart />
+              <span>Saved</span>
+            </button>
+          </>
+        )}
+        <WalletButton />
+        <button title="Activity" aria-pressed={trayOpen} onClick={() => setTrayOpen(!trayOpen)}>
+          <Activity />
+          <span>Activity {running || ''}</span>
         </button>
-
-        <div className="relative">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Settings}
-            className="h-9 w-9 !px-0"
-            onClick={() => setSettings((v) => !v)}
+        <div className="relative" ref={menu}>
+          <button
             title="Settings"
+            className="settings-trigger"
+            aria-expanded={settings}
+            onClick={() => setSettings(!settings)}
           >
-            <span className="sr-only">Settings</span>
-          </Button>
-          <AnimatePresence>{settings && <SettingsPopover onClose={() => setSettings(false)} />}</AnimatePresence>
+            <Settings />
+            {release?.available && <i />}
+          </button>
+          <AnimatePresence>
+            {settings && (
+              <SettingsPopover onClose={() => setSettings(false)}>
+                <Software release={release} check={() => void check()} message={message} />
+              </SettingsPopover>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
+      </nav>
     </header>
   )
 }

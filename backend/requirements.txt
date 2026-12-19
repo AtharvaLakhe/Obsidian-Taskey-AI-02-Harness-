@@ -6,3 +6,7 @@ playwright>=1.49
 python-dotenv>=1.0
 websockets>=13.0
 deepseek-harness>=0.3.1
+cryptography>=44
+beautifulsoup4>=4.12
+airportsdata>=2024
+pywin32>=308; sys_platform == "win32"

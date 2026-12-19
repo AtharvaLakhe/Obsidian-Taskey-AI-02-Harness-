@@ -1,19 +1,18 @@
 """Geocoding via OpenStreetMap Nominatim. Free, no key, requires a real User-Agent.
 
-Results are cached on disk because Nominatim asks for at most 1 request/second and a
-hackathon demo re-runs the same London itinerary constantly.
+Results are cached on disk to avoid repeating lookups.
 """
 from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
+from paths import CACHE
 
 import httpx
 
-CACHE_FILE = Path(__file__).resolve().parents[2] / ".cache" / "geocode.json"
+CACHE_FILE = CACHE / "geocode.json"
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = "TaskeyAI/0.1 (hackathon demo; contact: local)"
+USER_AGENT = "Taskey/1.1 (https://taskey-travel.vercel.app)"
 
 _lock = asyncio.Lock()
 

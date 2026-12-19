@@ -99,13 +99,13 @@ export function CheckoutScreen() {
           </motion.div>
           <h2 className="text-[32px] font-light leading-tight tracking-[-0.025em] text-text">
             {preparing
-              ? 'Preparing your booking'
+              ? 'Opening the provider page'
               : awaitingUser
                 ? 'One thing needs your call'
-                : 'Your booking is ready'}
+                : 'Provider preview'}
           </h2>
           <p className="mt-3 max-w-[48ch] text-[13.5px] leading-relaxed text-muted">
-            Taskey has prepared everything up to the provider&rsquo;s payment step and stopped there.
+            {checkout?.stopped_reason || 'Inspect the provider page here. No reservation has been sent.'}
           </p>
           {liveTotal != null && (
             <div className="tabnum mt-4 text-[13px] text-muted">
@@ -154,11 +154,11 @@ export function CheckoutScreen() {
         <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
           {/* booking */}
           <Panel className="px-5 py-5">
-            <SectionLabel className="mb-4">Prepared booking</SectionLabel>
+            <SectionLabel className="mb-4">Stay details</SectionLabel>
             <div className="space-y-3">
               <div>
                 <div className="text-[16px] font-medium tracking-tight text-text">{hotel.name}</div>
-                <div className="mt-1 text-[11.5px] text-muted/75">
+                <div className="mt-1 text-[11.5px] text-muted">
                   {hotel.provider}
                   {hotel.room_type && ` · ${hotel.room_type}`}
                 </div>
@@ -227,7 +227,7 @@ export function CheckoutScreen() {
                   </Button>
                 </a>
               </div>
-              <p className="mt-3 text-[10.5px] leading-relaxed text-muted/55">
+              <p className="mt-3 text-[10.5px] leading-relaxed text-muted">
                 The summary is a booking <span className="text-muted/80">preparation</span> document. It is
                 not a receipt and not a confirmation.
               </p>
@@ -250,7 +250,7 @@ export function CheckoutScreen() {
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[9.5px] font-medium uppercase tracking-[0.16em] text-muted/55">{label}</dt>
+      <dt className="text-[9.5px] font-medium uppercase tracking-[0.16em] text-muted">{label}</dt>
       <dd className="mt-1 truncate text-[12.5px] tracking-tight text-text/90">{value}</dd>
     </div>
   )

@@ -85,7 +85,7 @@ export function HotelMap() {
                 <SectionLabel>Geography</SectionLabel>
                 <button
                   onClick={() => setOpen(false)}
-                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.05] hover:text-text lg:hidden"
+                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent/5 hover:text-text lg:hidden"
                 >
                   <X size={14} strokeWidth={2} />
                 </button>
@@ -111,21 +111,21 @@ export function HotelMap() {
                             'tabnum flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[9px]',
                             h.id === pickId
                               ? 'border-accent/50 bg-accent/15 text-accent'
-                              : 'border-line text-muted/60',
+                              : 'border-line text-muted',
                           )}
                         >
                           {i + 1}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[11.5px] text-text/90">{h.name}</span>
-                          <span className="tabnum block text-[10px] text-muted/55">
+                          <span className="tabnum block text-[10px] text-muted">
                             {money(h.effective_total, h.currency)}
                           </span>
                         </span>
                       </button>
                     ))}
                     {located.length === 0 && (
-                      <p className="text-[11px] text-muted/55">
+                      <p className="text-[11px] text-muted">
                         No candidate carries coordinates yet.
                       </p>
                     )}
@@ -146,7 +146,7 @@ export function HotelMap() {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-2 text-[9.5px] leading-relaxed text-muted/45">
+                    <p className="mt-2 text-[9.5px] leading-relaxed text-muted">
                       Providers publish distances, not coordinates, for these. They are listed rather
                       than pinned so nothing is placed on the map that Taskey did not measure.
                     </p>
@@ -168,8 +168,8 @@ export function HotelMap() {
                 )}
 
                 <div className="flex items-start gap-2 rounded-lg border border-line bg-bg/40 px-2.5 py-2">
-                  <Route size={11} strokeWidth={2} className="mt-[2px] shrink-0 text-muted/50" />
-                  <p className="text-[9.5px] leading-relaxed text-muted/55">
+                  <Route size={11} strokeWidth={2} className="mt-[2px] shrink-0 text-muted" />
+                  <p className="text-[9.5px] leading-relaxed text-muted">
                     The dashed line is a nearest-neighbour straight-line order between candidates, not a
                     driven route.
                   </p>
@@ -202,7 +202,7 @@ export function HotelMap() {
                   attributionControl
                 >
                   <TileLayer
-                    url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                    url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
                     attribution='&copy; OpenStreetMap &copy; CARTO'
                   />
 
@@ -224,9 +224,9 @@ export function HotelMap() {
                         center={[h.lat, h.lon]}
                         radius={isPick ? 10 : 6}
                         pathOptions={{
-                          color: isPick ? '#818CF8' : '#94A3B8',
+                          color: isPick ? '#11695f' : '#94A3B8',
                           weight: isPick ? 2 : 1.2,
-                          fillColor: isPick ? '#818CF8' : '#10131B',
+                          fillColor: isPick ? '#11695f' : '#10131B',
                           fillOpacity: isPick ? 0.45 : 0.75,
                         }}
                         eventHandlers={{ click: () => selectHotel(h.id) }}

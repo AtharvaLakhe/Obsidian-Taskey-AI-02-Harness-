@@ -133,9 +133,6 @@ def apply_hard_constraints(hotels: Iterable[Hotel], req: Requirements) -> tuple[
         if h.effective_total is None:
             rejected.append((h, "no usable price"))
             continue
-        if req.budget_total and h.booking_total and h.booking_total > req.budget_total:
-            rejected.append((h, f"booking total {h.booking_total:,.0f} over budget {req.budget_total:,.0f}"))
-            continue
         if req.min_rating and (h.rating or 0) < req.min_rating:
             rejected.append((h, f"rating {h.rating} below minimum {req.min_rating}"))
             continue
@@ -144,6 +141,9 @@ def apply_hard_constraints(hotels: Iterable[Hotel], req: Requirements) -> tuple[
             continue
         if req.free_cancellation_required and not h.free_cancellation:
             rejected.append((h, "no free cancellation"))
+            continue
+        if req.budget_total and h.effective_total > req.budget_total:
+            rejected.append((h, f"trip total ₹{h.effective_total:,.0f} over budget ₹{req.budget_total:,.0f}"))
             continue
         eligible.append(h)
     return eligible, rejected

@@ -14,13 +14,20 @@ if str(ROOT) not in sys.path:
 
 from dotenv import load_dotenv  # noqa: E402
 
-load_dotenv(ROOT.parent / ".env")
+from paths import CACHE, DATA, DESKTOP
+
+load_dotenv(DATA / ".env")
 
 import uvicorn  # noqa: E402
-from fastapi import APIRouter, FastAPI, HTTPException, WebSocket, WebSocketDisconnect  # noqa: E402
+from fastapi import APIRouter, FastAPI, HTTPException, WebSocket  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse  # noqa: E402
-from pydantic import BaseModel  # noqa: E402
+from pydantic import BaseModel, Field, SecretStr
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from providers.travel import Search, search, places
+from services import updates, credentials, wallet  # noqa: E402
 
 from automation.browser import CheckoutPreparer  # noqa: E402
 from harness.runtime import runtime  # noqa: E402
@@ -31,6 +38,15 @@ from services.summary import render_summary  # noqa: E402
 from workflows.orchestrator import orchestrator  # noqa: E402
 
 
+background_jobs: set[asyncio.Task] = set()
+
+
+def start_job(coroutine):
+    job = asyncio.create_task(coroutine)
+    background_jobs.add(job)
+    job.add_done_callback(background_jobs.discard)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     info = runtime.initialize_runtime()
@@ -39,22 +55,56 @@ async def lifespan(app: FastAPI):
     if not OlostepClient().configured:
         print("[atlas] WARNING: OLOSTEP_API_KEY not set - research will fail loudly, "
               "not silently fabricate data.")
-    yield
-    runtime.shutdown_runtime()
+    try:
+        yield
+    finally:
+        jobs = list(background_jobs)
+        for job in jobs:
+            job.cancel()
+        if jobs:
+            await asyncio.wait(jobs, timeout=2)
+        runtime.shutdown_runtime()
 
 
-app = FastAPI(title="Taskey", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Taskey", version=updates.VERSION, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+    allow_origins=[] if DESKTOP else ["http://127.0.0.1:5173", "http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+
+def valid_origin(request):
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    return origin == "http://" + request.headers.get("host", "") or (
+        not DESKTOP and origin in {"http://localhost:5173", "http://127.0.0.1:5173"}
+    )
+
+
+@app.middleware("http")
+async def protect_local_app(request: Request, call_next):
+    if not valid_origin(request) or (DESKTOP and request.headers.get("sec-fetch-site") == "cross-site"):
+        return JSONResponse({"detail": "Local requests only"}, status_code=403)
+    response = await call_next(request)
+    if request.url.path == "/api/health":
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+app.include_router(wallet.router)
 api = APIRouter(prefix="/api")
 
 
 class TaskRequest(BaseModel):
+    budget_total: int | None = Field(default=None, gt=0, strict=True)
+    auto_book: bool = False
     request: str
 
 
@@ -83,6 +133,8 @@ async def health() -> dict[str, Any]:
     info = runtime.info or runtime.initialize_runtime()
     return {
         "status": "online",
+        "version": updates.VERSION,
+        "desktop": DESKTOP,
         "runtime": info.__dict__,
         "olostep": {
             "configured": probe.configured,
@@ -92,9 +144,36 @@ async def health() -> dict[str, Any]:
         "data_mode": os.getenv("DATA_MODE", "live"),
         "providers": [
             {"name": "Booking.com", "status": "ready"},
-            {"name": "Hotels.com", "status": "ready"},
+            {"name": "ixigo", "status": "ready"},
+            {"name": "Google Maps", "status": "ready"},
         ],
     }
+
+
+class Credentials(BaseModel):
+    key: SecretStr
+
+
+@api.post("/key")
+async def set_key(body: Credentials):
+    key = body.key.get_secret_value().strip()
+    await credentials.set_olostep(key)
+    return {"configured": bool(key)}
+
+
+@api.get("/places")
+def suggest(q: str, flight: bool = False):
+    return places(q.strip().casefold()[:90], flight)
+
+
+@api.post("/search")
+async def travel_search(body: Search):
+    if body.category == "Hotels" and (OlostepClient().configured or os.getenv("DATA_MODE") == "recorded"):
+        task = await orchestrator.create_task(f"Hotel in {body.destination}, {body.day} to {body.until}")
+        task.auto_book = body.auto_book
+        start_job(orchestrator.run_understanding(task, body.stay()))
+        return {"task_id": task.id, "state": "UNDERSTANDING"}
+    return await search(body)
 
 
 @api.post("/task")
@@ -102,8 +181,10 @@ async def create_task(body: TaskRequest) -> dict[str, Any]:
     if not body.request.strip():
         raise HTTPException(400, "empty request")
     task = await orchestrator.create_task(body.request.strip())
-    asyncio.create_task(orchestrator.run_understanding(task))
-    return {"task_id": task.id, "state": task.state.value}
+    task.auto_book = body.auto_book
+    task.budget_limit = body.budget_total
+    start_job(orchestrator.run_understanding(task))
+    return {"task_id": task.id, "state": "UNDERSTANDING"}
 
 
 @api.get("/task/{task_id}")
@@ -114,7 +195,7 @@ async def get_task(task_id: str) -> dict[str, Any]:
 @api.post("/task/{task_id}/clarify")
 async def clarify(task_id: str, body: dict[str, Any]) -> dict[str, Any]:
     task = _task_or_404(task_id)
-    asyncio.create_task(orchestrator.apply_clarification(task, body))
+    start_job(orchestrator.apply_clarification(task, body))
     return {"task_id": task.id, "state": task.state.value}
 
 
@@ -134,6 +215,16 @@ async def preference(task_id: str, body: PreferenceRequest) -> dict[str, Any]:
     }
 
 
+@api.post("/task/{task_id}/reject")
+async def reject(task_id: str):
+    task = _task_or_404(task_id)
+    if task.state != WorkflowState.WAITING_FOR_APPROVAL:
+        raise HTTPException(409, "No pending approval")
+    await bus.emit(task.id, "orchestrator", "Taskey", "approval_rejected",
+                   "Choose another property to continue.", status="waiting")
+    return {"state": task.state.value}
+
+
 @api.post("/task/{task_id}/approve")
 async def approve(task_id: str, body: ApproveRequest) -> dict[str, Any]:
     task = _task_or_404(task_id)
@@ -143,7 +234,7 @@ async def approve(task_id: str, body: ApproveRequest) -> dict[str, Any]:
         await orchestrator.approve(task, body.hotel_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    asyncio.create_task(_prepare_checkout(task))
+    start_job(_prepare_checkout(task))
     return {"state": task.state.value}
 
 
@@ -159,7 +250,10 @@ async def _prepare_checkout(task) -> None:
 
     preparer = CheckoutPreparer(hotel, task.requirements, emit)
     headless = os.getenv("HEADLESS_BROWSER", "0") == "1"
-    result = await preparer.run(headless=headless)
+    try:
+        result = await preparer.run(headless=headless)
+    except Exception:
+        result = {"error": "Unable to start the checkout browser. Check your browser installation."}
 
     task.checkout = result
     if result.get("error"):
@@ -264,7 +358,7 @@ async def data_mode(body: DataModeRequest) -> dict[str, Any]:
     return {"data_mode": body.mode}
 
 
-SHOTS_DIR = (ROOT.parent / ".cache" / "shots").resolve()
+SHOTS_DIR = (CACHE / "shots").resolve()
 
 
 @api.get("/shots/{filename}")
@@ -286,25 +380,38 @@ async def summary(task_id: str) -> HTMLResponse:
 
 
 app.include_router(api)
+app.include_router(updates.router)
 
 
 @app.websocket("/ws/{task_id}")
 async def websocket_endpoint(websocket: WebSocket, task_id: str) -> None:
+    if not valid_origin(websocket):
+        await websocket.close()
+        return
     await websocket.accept()
     queue = bus.subscribe(task_id)
-    try:
-        # Replay history so a late client still renders the full timeline.
+
+    async def send_events():
         for event in bus.history(task_id):
             await websocket.send_json(event.model_dump(mode="json"))
         while True:
             event = await queue.get()
             await websocket.send_json(event.model_dump(mode="json"))
-    except WebSocketDisconnect:
-        pass
-    except Exception:
-        pass
+
+    async def wait_for_close():
+        # A completed task can stay silent forever. Observe the disconnect
+        # without waiting for another event to try sending.
+        while True:
+            await websocket.receive_text()
+
+    tasks = [asyncio.create_task(send_events()), asyncio.create_task(wait_for_close())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        for job in tasks:
+            job.cancel()
         bus.unsubscribe(task_id, queue)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 if __name__ == "__main__":

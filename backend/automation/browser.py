@@ -11,15 +11,15 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from pathlib import Path
+from paths import CACHE, DESKTOP
 from typing import Any, Awaitable, Callable
 
 from automation.checkout_guard import CheckoutGuard, CheckoutStage, Decision
 from providers import booking
 from schemas.models import Hotel, Requirements
 
-PROFILE_DIR = Path(__file__).resolve().parents[2] / ".cache" / "browser-profile"
-SHOTS_DIR = Path(__file__).resolve().parents[2] / ".cache" / "shots"
+PROFILE_DIR = CACHE / "browser-profile"
+SHOTS_DIR = CACHE / "shots"
 
 # Synthetic traveller - spec section 25 requires synthetic profiles for testing.
 # MOCK: demonstration traveller, never a real identity.
@@ -77,6 +77,7 @@ class CheckoutPreparer:
             context = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(PROFILE_DIR),
                 headless=headless,
+                channel="msedge" if DESKTOP else None,
                 viewport={"width": 1440, "height": 900},
                 locale="en-GB",
             )
@@ -156,8 +157,6 @@ class CheckoutPreparer:
             except Exception as exc:
                 return self._result(error=f"{type(exc).__name__}: {exc}")
             finally:
-                if not headless:
-                    await asyncio.sleep(2.5)  # let the audience see the final frame
                 await context.close()
 
     async def _revalidate_price(self, text: str) -> None:

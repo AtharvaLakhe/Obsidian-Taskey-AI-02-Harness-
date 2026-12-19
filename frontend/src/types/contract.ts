@@ -8,6 +8,7 @@ export type WorkflowState =
   | 'RESEARCHING'
   | 'ANALYZING'
   | 'VERIFYING'
+  | 'WALLET_READY'
   | 'WAITING_FOR_APPROVAL'
   | 'PREPARING_CHECKOUT'
   | 'WAITING_FOR_USER'
@@ -46,6 +47,8 @@ export interface ProviderStatus {
 }
 
 export interface Health {
+  version: string
+  desktop: boolean
   status: string
   runtime: Runtime
   olostep: { configured: boolean; credits_used: number; credits_remaining: number }
@@ -184,6 +187,9 @@ export interface CheckoutStep {
 }
 
 export interface Checkout {
+  offers?:Record<string,string>
+  best_offer?:string
+  why?:string
   hotel_name?: string | null
   provider?: string | null
   source_url?: string | null
@@ -205,6 +211,7 @@ export interface Checkout {
 }
 
 export interface TaskSnapshot {
+  error?:string|null
   task_id: string
   state: WorkflowState
   data_mode: DataMode

@@ -40,8 +40,10 @@ export function Footer() {
         </span>
 
         {!online && !checking && (
-          <span className="hidden text-[11px] text-muted/50 sm:inline">
-            Start the Taskey backend on 127.0.0.1:8000 — the interface stays idle until it answers.
+          <span className="hidden text-[11px] text-muted sm:inline">
+            {health?.desktop
+              ? 'Reconnecting to the desktop service…'
+              : 'Waiting for the local Taskey service.'}
           </span>
         )}
 
@@ -53,8 +55,8 @@ export function Footer() {
       <div className="flex items-center gap-4">
         <RuntimeChip className="md:hidden" />
         {olostep.configured && (
-          <span className="tabnum hidden text-[11px] text-muted/60 lg:inline">
-            Olostep · {olostep.credits_remaining.toLocaleString('en-IN')} credits left
+          <span className="tabnum hidden text-[11px] text-muted lg:inline">
+            Olostep · {olostep.credits_used.toLocaleString('en-IN')} credits used
           </span>
         )}
         <button

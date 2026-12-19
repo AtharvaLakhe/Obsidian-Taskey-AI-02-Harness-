@@ -1,0 +1,213 @@
+@font-face {
+  font-family: Fraunces;
+  src: url(serif.woff2);
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: DM;
+  src: url(sans.woff2);
+  font-weight: 100 900;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: auto;
+  width: min(92%, 1340px);
+  color: #15393b;
+  background: #fbfaf6;
+  font:
+    16px/1.6 DM,
+    system-ui,
+    sans-serif;
+}
+header,
+footer,
+.logo,
+nav,
+.download {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header,
+footer {
+  justify-content: space-between;
+  height: 88px;
+  font-size: 14px;
+  font-weight: 550;
+}
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+header a,
+footer a,
+.download {
+  text-decoration: none;
+}
+a:hover,
+summary:hover {
+  color: #ae481e;
+}
+nav {
+  gap: 30px;
+}
+.logo,
+h1,
+h2 {
+  font-family: Fraunces, Georgia, serif;
+  letter-spacing: -0.05em;
+  line-height: 1.08;
+  margin: 0;
+  font-weight: 490;
+}
+.logo {
+  font-size: 32px;
+  font-weight: 610;
+}
+.hero {
+  border-radius: 24px;
+  padding: 5% 5.5% 10%;
+  background:
+    linear-gradient(90deg, #e6f1effa, #e5f2edd9 38%, transparent 75%),
+    url(positano.jpg) center/cover;
+}
+h1 {
+  font-size: clamp(48px, 5.75vw, 86px);
+}
+p {
+  color: #496362;
+  margin: 8px 0;
+}
+.hero p {
+  font-size: clamp(16px, 1.35vw, 20px);
+  max-width: min(40%, 420px);
+  color: #163b3c;
+  margin: 18px 0 26px;
+  line-height: 1.48;
+}
+.download {
+  background: #104b48;
+  border-radius: 14px;
+  width: fit-content;
+  color: white;
+  padding: 16px 25px;
+  font-weight: 620;
+  box-shadow: 0 6px 14px #18383426;
+}
+.download:hover {
+  background: #11695f;
+  color: white;
+}
+small {
+  display: block;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 530;
+}
+#setup,
+#release {
+  padding: 46px 3%;
+  border-bottom: 1px solid #d5dcd7;
+}
+h2 {
+  font-size: 36px;
+  margin-bottom: 26px;
+}
+h3 {
+  font-size: 19px;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5%;
+  counter-reset: items;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+li:before {
+  display: block;
+  counter-increment: items;
+  content: '0' counter(items);
+  color: #ad4823;
+  font:
+    italic 24px Fraunces,
+    serif;
+  margin-bottom: 12px;
+}
+#release p {
+  max-width: 78ch;
+}
+details {
+  margin-top: 16px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 580;
+}
+code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 820px) {
+  .hero {
+    background-position: 62% center;
+    padding: 32px 24px 95px;
+    background-image: linear-gradient(145deg, #dcece9 14%, #deebe7db 47%, transparent 78%), url(positano.jpg);
+  }
+  .hero p {
+    max-width: 350px;
+  }
+  ol {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  header {
+    height: 72px;
+  }
+  nav {
+    font-size: 13px;
+  }
+  .logo {
+    font-size: 26px;
+    gap: 7px;
+  }
+  nav a:first-child {
+    display: none;
+  }
+  h1 {
+    font-size: clamp(34px, 10vw, 58px);
+  }
+  .download {
+    padding: 15px;
+    gap: 9px;
+    font-size: 14px;
+  }
+  #setup,
+  #release {
+    padding: 30px 3%;
+  }
+}
+
+.logo span {
+  font:
+    600 0.65em DM,
+    system-ui,
+    sans-serif;
+  color: #195953;
+  letter-spacing: -0.04em;
+}
+footer {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 620px) {
+  header nav {
+    display: none;
+  }
+}

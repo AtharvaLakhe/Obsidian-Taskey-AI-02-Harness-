@@ -1,29 +1,41 @@
 @import 'tailwindcss';
 
-@theme {
-  --color-bg: #080a0f;
-  --color-surface: #10131b;
-  --color-elevated: #171b26;
-  --color-accent: #818cf8;
-  --color-accent2: #5eead4;
-  --color-text: #f8fafc;
-  --color-muted: #94a3b8;
-  --color-success: #34d399;
-  --color-warning: #fbbf24;
-  --color-error: #f87171;
-
-  --color-line: rgba(248, 250, 252, 0.07);
-  --color-line-strong: rgba(248, 250, 252, 0.13);
-
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-
-  --ease-fluid: cubic-bezier(0.3, 0, 0, 1);
-  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
-
-  --shadow-lift: 0 1px 0 0 rgba(248, 250, 252, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.9);
-  --shadow-float: 0 1px 0 0 rgba(248, 250, 252, 0.05) inset, 0 40px 90px -30px rgba(0, 0, 0, 0.95);
+@font-face {
+  font-family: DM;
+  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2');
+  font-weight: 100 900;
+  font-display: swap;
 }
-
+@font-face {
+  font-family: Fraunces;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Fraunces;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@theme {
+  --color-bg: #fbfaf6;
+  --color-surface: #fff;
+  --color-elevated: #fffefa;
+  --color-accent: #11695f;
+  --color-accent2: #b44320;
+  --color-text: #15393b;
+  --color-muted: #536867;
+  --color-success: #15744e;
+  --color-warning: #945109;
+  --color-error: #b8382a;
+  --color-line: #dbdfd8;
+  --color-line-strong: #c3cfc8;
+  --font-sans: DM, system-ui, sans-serif;
+  --shadow-lift: 0 4px 18px -10px #1c3f4023;
+  --shadow-float: 0 16px 50px -12px #122b3930;
+}
 @layer base {
   * {
     border-color: var(--color-line);
@@ -77,14 +89,14 @@
   /* Quiet, precise scrollbars — never a browser default */
   .scroll-quiet {
     scrollbar-width: thin;
-    scrollbar-color: rgba(248, 250, 252, 0.14) transparent;
+    scrollbar-color: rgba(21, 57, 59, 0.2) transparent;
   }
   .scroll-quiet::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   .scroll-quiet::-webkit-scrollbar-thumb {
-    background: rgba(248, 250, 252, 0.14);
+    background: rgba(21, 57, 59, 0.2);
     border-radius: 999px;
   }
   .scroll-quiet::-webkit-scrollbar-track {
@@ -98,42 +110,7 @@
   .hairline {
     border: 1px solid var(--color-line);
   }
-
-  /* The ambient field behind every screen: two very low-intensity light sources */
-  .taskey-field::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    background:
-      radial-gradient(
-        60rem 40rem at 50% -10%,
-        color-mix(in oklab, var(--color-accent) 11%, transparent),
-        transparent 70%
-      ),
-      radial-gradient(
-        45rem 30rem at 95% 100%,
-        color-mix(in oklab, var(--color-accent2) 6%, transparent),
-        transparent 70%
-      );
-  }
-
-  /* Faint cartographic grid — travel-inspired, almost subliminal */
-  .taskey-grid::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    background-image:
-      linear-gradient(to right, rgba(248, 250, 252, 0.022) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(248, 250, 252, 0.022) 1px, transparent 1px);
-    background-size: 72px 72px;
-    mask-image: radial-gradient(70% 60% at 50% 35%, black, transparent 100%);
-  }
 }
-
 /* Leaflet surface, retuned for the dark system */
 .leaflet-container {
   background: #0b0e15;
@@ -164,7 +141,7 @@
   font-size: 12px;
 }
 .leaflet-control-attribution {
-  background: rgba(8, 10, 15, 0.7) !important;
+  background: rgba(255, 255, 255, 0.9) !important;
   color: var(--color-muted) !important;
   font-size: 9px !important;
 }

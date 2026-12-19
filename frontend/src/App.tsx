@@ -1,6 +1,8 @@
+import { KeySetup } from './components/KeySetup'
+import { WalletDialog } from './components/Wallet'
+import './automation.css'
 import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { StartupAnimation } from './animations/StartupAnimation'
 import { Header, RecordedDataBanner } from './components/Header'
 import { Footer } from './components/Footer'
 import { AgentTray } from './components/AgentTray'
@@ -20,7 +22,7 @@ import { socket } from './services/socket'
 const TASK_KEY = 'taskey.task_id'
 
 export default function App() {
-  const [booted, setBooted] = useState(false)
+  const [library, setLibrary] = useState<'Saved' | 'Recent' | null>(null)
   const screen = useTaskey((s) => s.screen)
   const taskId = useTaskey((s) => s.taskId)
   const state = useTaskey((s) => s.state)
@@ -32,7 +34,7 @@ export default function App() {
   const setTrayOpen = useTaskey((s) => s.setTrayOpen)
   const trayOpen = useTaskey((s) => s.trayOpen)
 
-  useHealth()
+  const { retry, problem } = useHealth()
 
   // A reload must not lose a live run — the socket replays history for a known task.
   useEffect(() => {
@@ -81,7 +83,9 @@ export default function App() {
     const pull = () =>
       api
         .task(taskId)
-        .then(applySnapshot)
+        .then((snap) => {
+          if (useTaskey.getState().taskId === taskId) applySnapshot(snap)
+        })
         .catch(() => undefined)
     void pull()
     if (state === 'CANCELLED' || state === 'FAILED' || state === 'CHECKOUT_READY') return
@@ -102,11 +106,11 @@ export default function App() {
   }, [setTrayOpen, trayOpen])
 
   const submit = useCallback(
-    async (text: string) => {
+    async (text: string, auto: boolean, budget?: number) => {
       setSubmitting(true)
       setError(null)
       try {
-        const res = await api.createTask(text)
+        const res = await api.createTask(text, auto, budget)
         startTask(res.task_id, res.state, text)
       } catch {
         setError(
@@ -119,17 +123,24 @@ export default function App() {
     [setSubmitting, setError, startTask],
   )
 
+  const connected = useTaskey((s) => s.health?.olostep.configured)
+  if (!connected) return <KeySetup retry={retry} problem={problem} />
   return (
     <>
-      {!booted && <StartupAnimation onDone={() => setBooted(true)} />}
-
+      <WalletDialog />
       <div
-        className={`taskey-field taskey-grid flex h-full flex-col overflow-hidden transition-[padding] duration-400 ease-[cubic-bezier(0.3,0,0,1)] ${
+        className={`taskey-field flex h-full flex-col overflow-hidden transition-[padding] duration-400 ease-[cubic-bezier(0.3,0,0,1)] ${
           trayOpen ? 'xl:pr-[396px]' : ''
         }`}
       >
+        {problem && (
+          <div className="service-warning" role="status">
+            <span>{problem}</span>
+            <button onClick={retry}>Retry now</button>
+          </div>
+        )}
         <RecordedDataBanner />
-        <Header />
+        <Header library={library} onLibrary={setLibrary} />
 
         <main className="relative flex min-h-0 flex-1 flex-col">
           <AnimatePresence mode="wait">
@@ -141,7 +152,7 @@ export default function App() {
               transition={{ duration: 0.34, ease: [0.3, 0, 0, 1] }}
               className="flex min-h-0 flex-1 flex-col"
             >
-              {screen === 'home' && <HomeScreen onSubmit={(t) => void submit(t)} />}
+              {screen === 'home' && <HomeScreen library={library} onLibrary={setLibrary} onSubmit={submit} />}
               {screen === 'clarify' && <ClarifyScreen />}
               {screen === 'work' && <WorkScreen />}
               {screen === 'compare' && <ComparisonScreen />}
@@ -150,7 +161,7 @@ export default function App() {
           </AnimatePresence>
         </main>
 
-        <Footer />
+        {screen !== 'home' && <Footer />}
       </div>
 
       <AgentTray />

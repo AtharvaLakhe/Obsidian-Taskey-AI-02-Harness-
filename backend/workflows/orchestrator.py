@@ -12,6 +12,7 @@ Division of labour, enforced here:
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 import time
 import uuid
@@ -33,7 +34,8 @@ from schemas.models import (
 from services import intelligence
 from services.events import bus
 from services.geocode import geocode, geocode_many
-from services.olostep import MissingKeyError, OlostepClient, OlostepError
+from services import wallet
+from services.olostep import FETCHED_AT_KEY, MissingKeyError, OlostepClient, OlostepError
 
 AGENT_ROSTER: list[tuple[str, str, str, list[str]]] = [
     ("orchestrator", "Taskey Orchestrator", "Coordinates the workflow end to end", ["plan"]),
@@ -63,7 +65,8 @@ ALLOWED_STATES: dict[WorkflowState, set[WorkflowState]] = {
     WorkflowState.PLANNING: {WorkflowState.RESEARCHING, WorkflowState.FAILED, WorkflowState.CANCELLED},
     WorkflowState.RESEARCHING: {WorkflowState.ANALYZING, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
     WorkflowState.ANALYZING: {WorkflowState.VERIFYING, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
-    WorkflowState.VERIFYING: {WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
+    WorkflowState.WALLET_READY: {WorkflowState.CANCELLED},
+    WorkflowState.VERIFYING: {WorkflowState.WALLET_READY, WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
     WorkflowState.WAITING_FOR_APPROVAL: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.CANCELLED},
     WorkflowState.PREPARING_CHECKOUT: {WorkflowState.CHECKOUT_READY, WorkflowState.WAITING_FOR_USER, WorkflowState.FAILED, WorkflowState.CANCELLED},
     WorkflowState.WAITING_FOR_USER: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.CHECKOUT_READY, WorkflowState.CANCELLED},
@@ -140,16 +143,18 @@ class Task:
         self.recommendations: dict[str, Hotel | None] = {}
         self.explanation: list[str] = []
         self.approved_hotel_id: str | None = None
+        self.auto_book = False
+        self.budget_limit: int | None = None
         self.checkout: dict[str, Any] = {}
         self.error: str | None = None
-        self.data_mode = DataMode.LIVE
+        self.data_mode = DataMode(os.getenv("DATA_MODE", "live"))
         self.attraction_coords: dict[str, tuple[float, float]] = {}
         self.route_order: list[str] = []
         self.optimization = "balanced"
         self.near_misses: list[str] = []
         self.providers_searched: list[str] = []
         self.properties_discovered = 0
-        self.olostep = OlostepClient()
+        self.olostep = OlostepClient(use_cache=self.data_mode == DataMode.RECORDED)
         self.session = runtime.create_session(task_id)
         self.stopped = False
 
@@ -246,9 +251,8 @@ class Orchestrator:
                                status="completed", data={"checkpoint": c.id, **output})
                 return
 
-    async def _olostep_emit(self, call: Any) -> None:
+    async def _olostep_emit(self, task_id: str, call: Any) -> None:
         """Forward every Olostep call to the UI - the Data Layer panel runs on this."""
-        task_id = getattr(self, "_current_task_id", None)
         if task_id:
             await bus.emit(
                 task_id, "research", "Research Agent", "olostep_call",
@@ -262,19 +266,18 @@ class Orchestrator:
 
     async def create_task(self, request: str) -> Task:
         task = Task(uuid.uuid4().hex[:10], request)
-        task.olostep.on_call = self._olostep_emit
+        task.olostep.on_call = lambda call: self._olostep_emit(task.id, call)
         self.tasks[task.id] = task
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_created",
                        "Request received", data={"request": request})
         await self._checkpoint(task, "CP01", request=request)
         return task
 
-    async def run_understanding(self, task: Task) -> None:
-        self._current_task_id = task.id
+    async def run_understanding(self, task: Task, stay: Requirements | None = None) -> None:
         await self._set_state(task, WorkflowState.UNDERSTANDING)
         await self._agent_start(task, "orchestrator", "Understanding your travel requirements")
         try:
-            args = await runtime.structured(
+            args = stay.model_dump() if stay else await runtime.structured(
                 task.session, system=INTENT_SYSTEM, prompt=task.request, tool=INTENT_TOOL
             )
         except Exception as exc:
@@ -292,6 +295,7 @@ class Orchestrator:
                     setattr(task.requirements, field, value)
             self._reconcile_dates(task.requirements)
 
+        self._apply_limit(task)
         found = [k for k in ("city", "check_in", "check_out", "guests", "budget_total")
                  if getattr(task.requirements, k, None)]
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "intent_extracted",
@@ -318,6 +322,17 @@ class Orchestrator:
         await self.run_pipeline(task)
 
     @staticmethod
+    def _apply_limit(task: Task):
+        req = task.requirements
+        if task.budget_limit is not None:
+            # A parsed or clarified price may tighten the explicit cap, never raise it.
+            limit = task.budget_limit
+            if req.currency == "INR" and isinstance(req.budget_total, (float, int)) and req.budget_total > 0:
+                limit = min(limit, req.budget_total)
+            req.budget_total = limit
+            req.currency = "INR"
+
+    @staticmethod
     def _reconcile_dates(req: Requirements) -> None:
         """Fill the derivable date field. Deterministic - never asks the model."""
         if req.check_in and req.check_out:
@@ -339,6 +354,7 @@ class Orchestrator:
             if hasattr(task.requirements, field) and value not in (None, ""):
                 setattr(task.requirements, field, value)
         self._reconcile_dates(task.requirements)
+        self._apply_limit(task)
         still = task.requirements.missing_mandatory()
         if still:
             await bus.emit(task.id, "orchestrator", "Taskey Orchestrator",
@@ -350,7 +366,6 @@ class Orchestrator:
 
     async def run_pipeline(self, task: Task) -> None:
         """Plan -> research -> analyze -> verify -> await approval."""
-        self._current_task_id = task.id
         try:
             await self._set_state(task, WorkflowState.PLANNING)
             await self._agent_start(task, "orchestrator", "Delegating research to providers")
@@ -365,13 +380,17 @@ class Orchestrator:
 
             await self._research(task)
             if not task.hotels:
-                task.error = "No provider returned usable listings."
+                task.error = task.error or "Booking.com returned no readable stays for these dates. Try another city or date."
                 await self._set_state(task, WorkflowState.FAILED)
                 return
 
             await self._analyze(task)
             await self._verify(task)
+            task.checkout.update(wallet.hotel_offers(task))
 
+            if task.checkout.get("best_offer"):
+                await self._set_state(task, WorkflowState.WALLET_READY)
+                return
             await self._set_state(task, WorkflowState.WAITING_FOR_APPROVAL)
             best = task.recommendations.get("best_overall")
             await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_requested",
@@ -403,11 +422,15 @@ class Orchestrator:
             await self._agent_fail(task, "research", str(exc))
             return
         except OlostepError as exc:
-            await self._agent_fail(task, "research", f"{booking.PROVIDER} fetch failed: {exc}")
+            task.error = wallet.fetch_problem(task.olostep)
+            await self._agent_fail(task, "research", task.error)
             return
 
         markdown = result.get("markdown_content") or ""
-        hotels = booking.parse_search_markdown(markdown, req, data_mode=task.data_mode)
+        hotels = booking.parse_search_markdown(
+            markdown, req, data_mode=task.data_mode,
+            retrieved_at=datetime.fromisoformat(result[FETCHED_AT_KEY]),
+        )
         task.providers_searched.append(booking.PROVIDER)
         task.properties_discovered += len(hotels)
         task.hotels.extend(hotels)
@@ -442,14 +465,14 @@ class Orchestrator:
         # Geography first - distances feed the financial transport estimate.
         await self._agent_start(task, "geographic", "Calculating travel distances")
         try:
-            if req.attractions:
+            if req.attractions and task.data_mode == DataMode.LIVE:
                 task.attraction_coords = await geocode_many(req.attractions, req.city)
                 for name in task.attraction_coords:
                     await bus.emit(task.id, "geographic", "Geographic Intelligence",
                                    "route_calculated", f"Located {name}",
                                    data={"place": name,
                                          "coords": list(task.attraction_coords[name])})
-            city_coords = await geocode(req.city or "") if req.city else None
+            city_coords = await geocode(req.city or "") if req.city and task.data_mode == DataMode.LIVE else None
             if city_coords:
                 for h in task.hotels:
                     # Hotel coordinates are not in the search listing; derive an
@@ -567,7 +590,7 @@ class Orchestrator:
                 # fabricating a successful verification.
                 h.verification = VerificationResult.PARTIALLY_VERIFIED
                 checks.append("price requires provider sign-in; not independently confirmable")
-            elif req.budget_total and h.booking_total and h.booking_total > req.budget_total:
+            elif req.budget_total and h.effective_total and h.effective_total > req.budget_total:
                 h.verification = VerificationResult.PARTIALLY_VERIFIED
                 checks.append("over stated budget")
             else:

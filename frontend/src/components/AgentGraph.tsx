@@ -33,14 +33,14 @@ function TaskeyNode({ data }: { data: NodeData }) {
         <span
           className={cx(
             'text-[12.5px] font-medium uppercase tracking-[0.12em]',
-            status === 'pending' ? 'text-muted/55' : 'text-text',
+            status === 'pending' ? 'text-muted' : 'text-text',
           )}
         >
           {data.label}
         </span>
       </div>
-      {data.sub && <div className="mt-1 max-w-[190px] truncate text-[11px] text-muted/60">{data.sub}</div>}
-      {data.at && <div className="tabnum mt-0.5 text-[10px] text-muted/35">{timeOfDay(data.at)}</div>}
+      {data.sub && <div className="mt-1 max-w-[190px] truncate text-[11px] text-muted">{data.sub}</div>}
+      {data.at && <div className="tabnum mt-0.5 text-[10px] text-muted">{timeOfDay(data.at)}</div>}
       <Handle type="source" position={Position.Right} />
     </div>
   )
@@ -93,7 +93,7 @@ export function AgentGraph() {
         target,
         animated: active,
         style: {
-          stroke: active ? '#818CF8' : done ? 'rgba(52,211,153,0.5)' : 'rgba(248,250,252,0.12)',
+          stroke: active ? '#11695f' : done ? 'rgba(52,211,153,0.5)' : 'rgba(23,60,55,0.32)',
           strokeWidth: active ? 1.8 : 1.2,
         },
       }
@@ -137,12 +137,12 @@ export function AgentGraph() {
           >
             <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
               <SectionLabel>Agent graph</SectionLabel>
-              <span className="text-[10.5px] text-muted/45">
+              <span className="text-[10.5px] text-muted">
                 Parallel work is drawn in parallel. Idle branches are never animated.
               </span>
               <button
                 onClick={() => setOpen(false)}
-                className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.05] hover:text-text"
+                className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent/5 hover:text-text"
               >
                 <X size={14} strokeWidth={2} />
               </button>
@@ -160,7 +160,7 @@ export function AgentGraph() {
                 elementsSelectable={false}
                 minZoom={0.3}
               >
-                <Background variant={BackgroundVariant.Dots} gap={26} size={1} color="rgba(248,250,252,0.07)" />
+                <Background variant={BackgroundVariant.Dots} gap={26} size={1} color="rgba(23,60,55,0.15)" />
                 <Controls showInteractive={false} />
               </ReactFlow>
             </div>

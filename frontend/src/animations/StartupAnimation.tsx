@@ -57,8 +57,8 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
             <defs>
               <linearGradient id="routeGrad" x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.1" />
-                <stop offset="45%" stopColor="#818CF8" stopOpacity="0.95" />
-                <stop offset="100%" stopColor="#818CF8" stopOpacity="0.5" />
+                <stop offset="45%" stopColor="#11695f" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#11695f" stopOpacity="0.5" />
               </linearGradient>
               <radialGradient id="dotGlow">
                 <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.85" />
@@ -160,7 +160,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
                 strokeWidth="0.6"
                 strokeLinejoin="round"
               />
-              <circle r="11" fill="#818CF8" opacity="0.16" />
+              <circle r="11" fill="#11695f" opacity="0.16" />
             </motion.g>
           </svg>
 
@@ -185,7 +185,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
               <path d="M7.4 18.4h33.2M7.4 29.6h33.2" stroke="#F8FAFC" strokeOpacity="0.16" strokeWidth="1.1" />
               <motion.path
                 d="M11 32C17 14 30 10 38 15"
-                stroke="#818CF8"
+                stroke="#11695f"
                 strokeWidth="1.9"
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}
@@ -221,7 +221,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
               </div>
 
               <motion.span
-                className="text-[15px] font-light text-muted/45"
+                className="text-[15px] font-light text-muted"
                 initial={{ opacity: 0, scale: 0.5 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ delay: 1.98, duration: 0.3, ease: EASE }}
@@ -251,7 +251,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
               transition={{ delay: 2.28, duration: 0.38 }}
             >
               <span className="h-px w-8 bg-gradient-to-r from-transparent to-white/15" />
-              <span className="text-[10px] font-medium uppercase tracking-[0.34em] text-muted/70">
+              <span className="text-[10px] font-medium uppercase tracking-[0.34em] text-muted">
                 Travel Intelligence
               </span>
               <span className="h-px w-8 bg-gradient-to-l from-transparent to-white/15" />
@@ -259,7 +259,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
           </motion.div>
 
           <motion.button
-            className="absolute bottom-9 text-[10px] font-medium uppercase tracking-[0.26em] text-muted/45 transition-colors hover:text-muted"
+            className="absolute bottom-9 text-[10px] font-medium uppercase tracking-[0.26em] text-muted transition-colors hover:text-muted"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.9, duration: 0.6 }}

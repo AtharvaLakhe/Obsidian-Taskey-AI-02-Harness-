@@ -10,7 +10,7 @@ const HEADLINE: Partial<Record<WorkflowState, { title: string; sub: string }>> =
   PLANNING: { title: 'Planning the search', sub: 'Choosing providers and deciding what has to be verified.' },
   RESEARCHING: { title: 'Collecting real listings', sub: 'Reading provider pages through the Olostep data layer. Nothing here is invented.' },
   ANALYZING: { title: 'Resolving true cost', sub: 'Normalising fares, mandatory charges, transport and travel time.' },
-  VERIFYING: { title: 'Verifying the shortlist', sub: 'Re-checking the leading candidates against their live pages.' },
+  VERIFYING: { title: 'Verifying the shortlist', sub: 'Checking prices, dates and requirements against the listings.' },
   PAUSED: { title: 'Paused', sub: 'Automation is held. Resume from the agent tray when you are ready.' },
   CANCELLED: { title: 'Stopped', sub: 'Automation was hard-stopped. No further requests will be made.' },
   FAILED: { title: 'Run failed', sub: 'The agent tray holds the failure detail for each agent.' },
@@ -24,6 +24,7 @@ export function WorkScreen() {
   const agents = useTaskey((s) => s.agents)
   const requirements = useTaskey((s) => s.requirements)
 
+  const error=useTaskey(s=>s.lastError)
   const head = HEADLINE[state] ?? { title: 'Working', sub: 'Taskey is coordinating its agents.' }
   const feed = [...events].slice(-26).reverse()
   const activeAgent = agents.find((a) => a.status === 'running')
@@ -48,7 +49,7 @@ export function WorkScreen() {
           ) : (
             <Pulse />
           )}
-          <span className="text-[10px] font-medium uppercase tracking-[0.26em] text-muted/65">
+          <span className="text-[10px] font-medium uppercase tracking-[0.26em] text-muted">
             {state.replace(/_/g, ' ')}
             {city && ` · ${city}`}
           </span>
@@ -65,7 +66,7 @@ export function WorkScreen() {
             {head.title}
           </motion.h2>
         </AnimatePresence>
-        <p className="mt-2.5 max-w-[62ch] text-[13.5px] leading-relaxed text-muted">{head.sub}</p>
+        <p className="mt-2.5 max-w-[62ch] text-[13.5px] leading-relaxed text-muted">{state==='FAILED'&&error?error:head.sub}</p>
       </motion.div>
 
       {/* checkpoint ledger */}
@@ -84,7 +85,7 @@ export function WorkScreen() {
                       ? 'border-success/40 bg-success/12 text-success'
                       : current
                         ? 'border-accent/45 bg-accent/10 text-accent'
-                        : 'border-line text-muted/35',
+                        : 'border-line text-muted',
                   )}
                 >
                   {done ? (
@@ -105,14 +106,14 @@ export function WorkScreen() {
                   <div
                     className={cx(
                       'truncate text-[12.5px] tracking-tight',
-                      done ? 'text-text/85' : current ? 'text-text' : 'text-muted/45',
+                      done ? 'text-text/85' : current ? 'text-text' : 'text-muted',
                     )}
                   >
                     {c.label}
                   </div>
                 </div>
                 {c.timestamp && (
-                  <span className="tabnum shrink-0 text-[10px] text-muted/40">{timeOfDay(c.timestamp)}</span>
+                  <span className="tabnum shrink-0 text-[10px] text-muted">{timeOfDay(c.timestamp)}</span>
                 )}
               </li>
             )
@@ -126,14 +127,14 @@ export function WorkScreen() {
           <div className="flex items-center gap-2 border-b border-line px-5 py-3.5">
             <Radar size={13} strokeWidth={1.9} className="text-accent" />
             <SectionLabel>Live activity</SectionLabel>
-            <span className="tabnum ml-auto text-[10px] text-muted/40">{events.length} events</span>
+            <span className="tabnum ml-auto text-[10px] text-muted">{events.length} events</span>
           </div>
 
           {feed.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
               <Pulse className="mb-4" />
-              <div className="text-[12.5px] text-muted/75">Waiting for the first agent event</div>
-              <div className="mt-1.5 text-[10.5px] text-muted/45">
+              <div className="text-[12.5px] text-muted">Waiting for the first agent event</div>
+              <div className="mt-1.5 text-[10.5px] text-muted">
                 The event stream replays from the start, so nothing is lost.
               </div>
             </div>
@@ -149,7 +150,7 @@ export function WorkScreen() {
                     transition={{ duration: 0.28 }}
                     className="flex items-start gap-3 border-b border-line/60 py-2.5 last:border-0"
                   >
-                    <span className="tabnum mt-[2px] shrink-0 text-[10px] text-muted/35">
+                    <span className="tabnum mt-[2px] shrink-0 text-[10px] text-muted">
                       {timeOfDay(e.timestamp)}
                     </span>
                     <span
@@ -164,11 +165,11 @@ export function WorkScreen() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[12px] leading-snug text-text/85">{e.message}</div>
-                      <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted/45">
+                      <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted">
                         <span>{e.agent_name ?? e.event_type.replace(/_/g, ' ')}</span>
                         {e.provider && (
                           <>
-                            <span className="text-muted/20">·</span>
+                            <span className="text-muted">·</span>
                             <span>{e.provider}</span>
                           </>
                         )}
@@ -206,7 +207,7 @@ export function WorkScreen() {
                 </p>
               </div>
             ) : (
-              <p className="text-[11.5px] text-muted/55">No agent is currently executing.</p>
+              <p className="text-[11.5px] text-muted">No agent is currently executing.</p>
             )}
           </Panel>
         </div>

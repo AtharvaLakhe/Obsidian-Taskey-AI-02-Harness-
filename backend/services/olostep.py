@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
+from services import credentials
 import time
 import uuid
 from datetime import datetime, timezone
+from paths import CACHE
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -24,7 +25,7 @@ import httpx
 from schemas.models import OlostepCall
 
 API_BASE = "https://api.olostep.com/v1"
-CACHE_DIR = Path(__file__).resolve().parents[2] / ".cache" / "olostep"
+CACHE_DIR = CACHE / "olostep"
 
 # Documented credit costs - used for the live balance meter in the tray.
 COST_SCRAPE = 1
@@ -76,7 +77,7 @@ class OlostepClient:
         """`use_cache=True` serves stored results instead of calling Olostep. Only
         recorded mode may do that. Live mode always fetches, and every successful
         fetch is still written to disk so it can be replayed as recorded data later."""
-        self.api_key = (api_key if api_key is not None else os.getenv("OLOSTEP_API_KEY", "")).strip()
+        self.api_key = (api_key if api_key is not None else credentials.get("OLOSTEP_API_KEY")).strip()
         self.on_call = on_call
         self.use_cache = use_cache
         self.calls: list[OlostepCall] = []
@@ -114,6 +115,7 @@ class OlostepClient:
         parser_id: str | None = None,
         country: str | None = None,
         wait_before_scraping: int | None = None,
+        keep_scripts: bool = False,
         timeout: float = 120.0,
         row_counter: Callable[[dict[str, Any]], int] | None = None,
     ) -> dict[str, Any]:
@@ -133,6 +135,8 @@ class OlostepClient:
             mode, credits = "parser", COST_PARSER
         else:
             mode, credits = ("markdown" if "markdown" in payload["formats"] else "html"), COST_SCRAPE
+        if keep_scripts:
+            payload["remove_css_selectors"] = "none"
         if country:
             payload["country"] = country
         if wait_before_scraping:
@@ -210,7 +214,7 @@ class OlostepClient:
             return result
         except httpx.HTTPStatusError as exc:
             call.ok = False
-            call.error = f"HTTP {exc.response.status_code}: {exc.response.text[:200]}"
+            call.error = f"Olostep returned HTTP {exc.response.status_code}"
             await self._emit(call)
             raise OlostepError(call.error) from exc
         except Exception as exc:  # network, timeout, bad json

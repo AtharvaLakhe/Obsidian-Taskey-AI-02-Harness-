@@ -27,3 +27,8 @@ graphify-out/cache/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Desktop release builds
+.vercel/
+release/public/
+*.pem

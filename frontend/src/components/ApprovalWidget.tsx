@@ -1,3 +1,4 @@
+import {Book} from './Wallet'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -93,7 +94,7 @@ function CheckRow({ c }: { c: CheckResult }) {
       </span>
       <div className="min-w-0">
         <div className="text-[11.5px] leading-tight text-text/90">{c.label}</div>
-        <div className="mt-0.5 truncate text-[10px] text-muted/55" title={c.detail}>
+        <div className="mt-0.5 truncate text-[10px] text-muted" title={c.detail}>
           {c.detail}
         </div>
       </div>
@@ -118,13 +119,15 @@ export function ApprovalWidget() {
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
 
   const trayOpen = useTaskey((s) => s.trayOpen)
-  const visible = !dismissed && !stopped && state === 'WAITING_FOR_APPROVAL'
+  const checkout=useTaskey(s=>s.checkout)
+  const visible = !checkout?.why && !checkout?.best_offer && !dismissed && !stopped && state === 'WAITING_FOR_APPROVAL'
 
   const hotel =
     hotels.find((h) => h.id === selectedHotelId) ?? recommendations.best_overall ?? hotels[0] ?? null
 
   if (!visible || !hotel) return null
 
+  const offer=checkout?.offers?.[hotel.id]
   const checks = constraints(hotel, requirements)
   const cur = hotel.currency
 
@@ -177,13 +180,13 @@ export function ApprovalWidget() {
         exit={{ opacity: 0, y: 30, scale: 0.97 }}
         transition={{ duration: 0.45, ease: [0.3, 0, 0, 1] }}
         className={cx(
-          'fixed bottom-20 z-80 w-[348px] max-w-[92vw] overflow-hidden rounded-2xl border border-accent/30 bg-elevated/95 shadow-float backdrop-blur-2xl transition-[right] duration-400 ease-fluid',
-          trayOpen ? 'right-7 xl:right-[420px]' : 'right-7',
+          'fixed bottom-20 z-80 w-[348px] max-w-[92vw] max-h-[78vh] overflow-y-auto rounded-2xl border border-accent/30 bg-elevated/95 shadow-float backdrop-blur-2xl transition-[right] duration-400 ease-fluid',
+          trayOpen ? 'right-4 xl:right-[420px]' : 'right-4 sm:right-7',
         )}
       >
         {/* drag handle */}
         <div className="flex cursor-grab items-center gap-2 border-b border-line px-3.5 py-2.5 active:cursor-grabbing">
-          <GripHorizontal size={12} strokeWidth={2} className="text-muted/35" />
+          <GripHorizontal size={12} strokeWidth={2} className="text-muted" />
           <ShieldCheck size={12} strokeWidth={2} className="text-accent" />
           <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-accent">
             Approval required
@@ -191,7 +194,7 @@ export function ApprovalWidget() {
           <div className="ml-auto flex items-center gap-0.5">
             <button
               onClick={() => setMinimized(!minimized)}
-              className="flex h-6 w-6 items-center justify-center rounded-md text-muted/60 transition-colors hover:bg-white/[0.06] hover:text-text"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-muted transition-colors hover:bg-accent/5 hover:text-text"
               title={minimized ? 'Expand' : 'Minimise'}
             >
               <ChevronDown
@@ -202,7 +205,7 @@ export function ApprovalWidget() {
             </button>
             <button
               onClick={() => setDismissed(true)}
-              className="flex h-6 w-6 items-center justify-center rounded-md text-muted/60 transition-colors hover:bg-white/[0.06] hover:text-text"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-muted transition-colors hover:bg-accent/5 hover:text-text"
               title="Hide — the pick stays on the comparison screen"
             >
               <X size={12} strokeWidth={2.2} />
@@ -226,7 +229,7 @@ export function ApprovalWidget() {
                       <div className="truncate text-[14px] font-medium tracking-tight text-text">
                         {hotel.name}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-muted/70">
+                      <div className="mt-0.5 text-[11px] text-muted">
                         {hotel.provider}
                         {hotel.rating != null && (
                           <span className="tabnum">
@@ -243,7 +246,7 @@ export function ApprovalWidget() {
                       </Pill>
                     )}
                   </div>
-                  <div className="mt-1.5 text-[10.5px] text-muted/55">
+                  <div className="mt-1.5 text-[10.5px] text-muted">
                     {[
                       requirements.city,
                       requirements.nights ? plural(Number(requirements.nights), 'night') : null,
@@ -290,22 +293,22 @@ export function ApprovalWidget() {
 
                 <Provenance hotel={hotel} />
 
-                <div className="rounded-lg border border-line bg-bg/40 px-2.5 py-2 text-[10px] leading-relaxed text-muted/70">
-                  Continuing prepares the booking on the provider&rsquo;s own page and stops before any
-                  payment or reservation.
+                <div className="rounded-lg border border-line bg-bg/40 px-2.5 py-2 text-[10px] leading-relaxed text-muted">
+                  {offer?'Wallet payments are simulated. No reservation will be sent.':'No eligible wallet price for this stay. Review the listing with the provider.'}
                 </div>
               </div>
 
               <div className="space-y-1.5 border-t border-line px-4 py-3">
+                {offer&&<Book id={offer}/>}
                 <Button
-                  variant="primary"
+                  variant="outline"
                   size="md"
                   icon={ArrowRight}
                   className="w-full"
                   disabled={busy !== null}
                   onClick={() => void approve()}
                 >
-                  {busy === 'approve' ? 'Preparing…' : 'Continue to Checkout'}
+                  {busy === 'approve' ? 'Preparing…' : 'Preview provider page'}
                 </Button>
                 <div className="flex gap-1.5">
                   <Button

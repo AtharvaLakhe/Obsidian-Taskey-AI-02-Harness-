@@ -55,7 +55,7 @@ export function Panel({
 
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cx('text-[10px] font-medium uppercase tracking-[0.22em] text-muted/70', className)}>
+    <div className={cx('text-[10px] font-medium uppercase tracking-[0.22em] text-muted', className)}>
       {children}
     </div>
   )
@@ -126,9 +126,9 @@ export function Button({
   }
   const variants = {
     primary:
-      'bg-accent text-[#0B0D14] font-semibold hover:bg-accent/90 border border-transparent shadow-[0_10px_30px_-12px_rgba(129,140,248,0.8)]',
-    outline: 'border border-line-strong text-text/90 hover:bg-white/[0.04] hover:border-white/20',
-    ghost: 'text-muted hover:text-text hover:bg-white/[0.04] border border-transparent',
+      'bg-accent text-white font-semibold hover:bg-accent/90 border border-transparent shadow-[0_10px_30px_-12px_rgba(11,75,66,0.35)]',
+    outline: 'border border-line-strong text-text/90 hover:bg-accent/5 hover:border-white/20',
+    ghost: 'text-muted hover:text-text hover:bg-accent/5 border border-transparent',
     quiet: 'border border-line bg-elevated/60 text-muted hover:text-text',
     danger: 'border border-error/40 text-error hover:bg-error/10',
   }
@@ -222,9 +222,9 @@ export function Stat({
 }) {
   return (
     <div className={cx('min-w-0', className)}>
-      <div className="text-[9px] font-medium uppercase tracking-[0.18em] text-muted/60">{label}</div>
+      <div className="text-[9px] font-medium uppercase tracking-[0.18em] text-muted">{label}</div>
       <div className="tabnum mt-1 truncate text-[15px] font-medium tracking-tight text-text">{value}</div>
-      {sub && <div className="mt-0.5 truncate text-[10px] text-muted/70">{sub}</div>}
+      {sub && <div className="mt-0.5 truncate text-[10px] text-muted">{sub}</div>}
     </div>
   )
 }
