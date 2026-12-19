@@ -2,7 +2,7 @@
 
 [Download Taskey for Windows](https://taskey-travel.vercel.app) · [Artwork](docs/ARTWORK.md)
 
-Taskey 1.1.2 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
+Taskey 1.1.3 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
 
 ## Search and booking
 
