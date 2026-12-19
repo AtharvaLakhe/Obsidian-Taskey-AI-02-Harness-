@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Get Taskey for Windows. Run short Windows commands, research the web with Olostep and control your desktop with Groq or Gemini."
+      content="Get Taskey for Windows. Run short Windows commands, research the web with Olostep and control your desktop with Gemini."
     />
     <title>Taskey for Windows · Download</title>
     <link rel="icon" href="/favicon.svg" />
@@ -22,10 +22,10 @@
       <section class="hero">
         <h1>What should Taskey <em>do?</em></h1>
         <p>
-          Give Taskey a goal in a few words. Research a topic, save a note or let Groq or Gemini guide your
+          Give Taskey a goal in a few words. Research a topic, save a note or let Gemini guide your
           mouse and keyboard. Follow each step as it happens.
         </p>
-        <a class="download" id="download" href="/Taskey-1.4.4-Setup.exe" download>
+        <a class="download" id="download" href="/Taskey-1.4.5-Setup.exe" download>
           <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path d="M1 3.5 9 2.4V9H1zm9-1.3L19 1v8h-9zM1 10h8v7.6l-8-1.1zm9 0h9v9l-9-1.3z" />
           </svg>
@@ -41,7 +41,7 @@
           >
             <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg
         ></a>
-        <small>Windows 10/11 · x64 · <span id="build">v1.4.4</span></small>
+        <small>Windows 10/11 · x64 · <span id="build">v1.4.5</span></small>
       </section>
       <section id="setup">
         <h2>Getting started</h2>
@@ -56,7 +56,7 @@
           <li>
             <h3>Bring your own keys</h3>
             <p>
-              Open <b>API keys</b> in Taskey. Add <a href="https://console.groq.com/keys">Groq</a> or <a href="https://aistudio.google.com/apikey">Gemini</a> for
+              Open <b>API keys</b> in Taskey. Add <a href="https://aistudio.google.com/apikey">Gemini</a> for
               desktop control and OCR, and <a href="https://www.olostep.com/auth/">Olostep</a> for web research.
               Windows encrypts saved keys for your account. Each provider bills your own usage.
             </p>
@@ -64,15 +64,22 @@
           <li>
             <h3>Try a short command</h3>
             <p>
-              Choose <b>Show cursor</b> and Run live to watch the Windows pointer move without clicking or using a key. With Olostep, try
-              <code>/web Find three sights in Jaipur and save as a note</code>.
-              Check the steps and choose Run live.
+              Try <code>Open Calculator and work out 18% of 2,450</code> in Dry run.
+              Review the steps, then choose Live to let Taskey act. Gemini can receive screen images.
             </p>
           </li>
         </ol>
       </section>
       <section id="release">
         <h2>Release notes</h2>
+        <h3>Version 1.4.5</h3>
+        <p>
+          Taskey checks each desktop session, protects goal memory with Windows encryption
+          and moves supported keys from the installed app’s .env file into protected storage.
+          Full permission applies to one goal. Review scheduled emails before sending and
+          cancel pending repeats from the goal screen. This update also improves shutdown,
+          document handling, booking summaries and cleanup of old installers.
+        </p>
         <h3>Version 1.4.4</h3>
         <p>
           Every goal now runs as a visible agentic AI loop: goal understanding, memory retrieval,

@@ -5,7 +5,7 @@ import App from './App.tsx'
 
 // Independent of React mounts, API key setup, and the search WebSocket.
 // Windows is the primary signal. This helps on desktops with hidden window titles.
-function trackWindow() {
+if (document.querySelector('meta[name="taskey-desktop"]')) {
   let page = ''
   let timer: number | undefined
   function start() {
@@ -24,27 +24,8 @@ function trackWindow() {
   start()
 }
 
-async function boot() {
-  if (document.querySelector('meta[name="taskey-desktop"]')) {
-    const ticket = new URLSearchParams(location.hash.slice(1)).get('launch')
-    if (ticket) {
-      history.replaceState(null, '', location.pathname + location.search)
-      const response = await fetch('/api/session', {
-        method: 'POST',
-        headers: { 'X-Taskey-Launch': ticket },
-        redirect: 'error',
-      })
-      if (!response.ok) throw new Error('Session unavailable')
-    }
-    trackWindow()
-  }
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  )
-}
-
-void boot().catch(() => {
-  document.getElementById('root')!.textContent = 'Close all Taskey windows and reopen the app to start a private session.'
-})
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

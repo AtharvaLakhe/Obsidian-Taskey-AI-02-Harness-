@@ -6,6 +6,7 @@ receipt. It states plainly that no payment was made and no reservation submitted
 from __future__ import annotations
 
 import html
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from typing import Any
 
@@ -62,7 +63,14 @@ def render_summary(task: Any) -> str:
                 "<div class='wrap'><h1>No selection prepared</h1>"
                 "<p class='sub'>Taskey has not prepared a booking for this task.</p></div>")
 
-    cur = hotel.currency
+    cur = html.escape(hotel.currency)
+    source = html.escape(hotel.source_url)
+    try:
+        parsed = urlsplit(hotel.source_url)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            source = f'<a href="{source}" rel="noreferrer">{source}</a>'
+    except ValueError:
+        pass
     money = lambda v: f"{cur} {v:,.0f}" if isinstance(v, (int, float)) else "&mdash;"
 
     charge_rows = ""
@@ -152,7 +160,7 @@ contractual obligation. Final submission and payment were intentionally disabled
 </div>
 
 <section><h2>Source</h2>
-<p><a href="{html.escape(hotel.source_url)}">{html.escape(hotel.source_url)}</a></p>
+<p>{source}</p>
 </section>
 
 <p class="foot">Taskey &middot; prepared {now}</p>
