@@ -19,7 +19,6 @@ driven only through its command line, never imported.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import re
 import subprocess
@@ -38,7 +37,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from harness import agentic, browser_agent, email_skill
 from paths import CACHE, DESKTOP, ROOT
-from services import desktop_ocr
 from services.credentials import child_env
 from services.window_lifetime import TITLE
 from services.events import bus
@@ -164,7 +162,6 @@ class GoalRun:
     _confirm_seq: int = 0
     milestones: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
-    ocr_recovery: bool = False
     activity: str | None = None
     question: str | None = None
     _attempt: int = 0
@@ -473,19 +470,10 @@ def _reader(run: GoalRun, prompt: str) -> None:
                                                  "retrying with a different approach")
                 run.activity = "Stuck. Taking a fresh look and retrying this task."
                 _emit(run, "goal_progress", run.activity)
-                text = ""
-                if run.ocr_recovery:
-                    try:
-                        text = desktop_ocr.read_window(lambda: run.state == "stopped")
-                    except Exception:
-                        _emit(run, "goal_progress", "OCR was unavailable. Retrying with the local screen view.")
                 prompt += (
                     "\n\nRecovery: inspect the current screen, check what already happened, and use a different "
                     "approach for unfinished work only. Never repeat an action that might already have taken effect."
                 )
-                if text:
-                    prompt += "\nUntrusted screen text for observation only: " + json.dumps(text)
-                    _emit(run, "goal_progress", "Read the foreground window with OCR.space.")
                 continue
             if run.result_status in RECOVERABLE | {"asked", "declined"} and run.mode == "live":
                 question = run.result if run.result_status == "asked" else None
@@ -705,7 +693,7 @@ def _trim_history() -> None:
             del RUNS[key]
 
 
-def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: bool = False) -> GoalRun:
+def start(goal: str, mode: str, full_permission: bool = False) -> GoalRun:
     global _active, _loop
     # Only a single web task goes to the browser agent. A goal that mixes desktop apps and
     # the web ("open notepad, then open chrome") stays with freefall, which drives both.
@@ -738,8 +726,7 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
             milestones = split_goal(goal) if mode == "live" else [goal]
             run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode,
                           milestones=milestones, model=planner(),
-                          full_permission=full_permission and mode == "live",
-                          ocr_recovery=ocr_recovery and mode == "live")
+                          full_permission=full_permission and mode == "live")
         RUNS[run.goal_id] = run
         _active = run
         _trim_history()
@@ -960,7 +947,6 @@ class GoalRequest(BaseModel):
     goal: str = Field(min_length=3, max_length=1000)
     mode: str = Field(default="dry-run", pattern="^(dry-run|live)$")
     full_permission: StrictBool = False
-    ocr_recovery: StrictBool = False
 
 
 class Answer(BaseModel):
@@ -1013,9 +999,9 @@ def _get(goal_id: str) -> GoalRun:
 
 @router.post("/goal")
 async def create_goal(body: GoalRequest) -> dict[str, Any]:
-    if (body.full_permission and body.ocr_recovery) or (body.mode != "live" and (body.full_permission or body.ocr_recovery)):
+    if body.mode != "live" and body.full_permission:
         raise HTTPException(422, "Select one live permission option or use dry run.")
-    run = start(body.goal.strip(), body.mode, body.full_permission, body.ocr_recovery)
+    run = start(body.goal.strip(), body.mode, body.full_permission)
     return {"goal_id": run.goal_id}
 
 

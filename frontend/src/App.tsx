@@ -1,4 +1,4 @@
-import { KeySetup } from './components/KeySetup'
+import { FirstRun, KeySetup, needsSetup } from './components/KeySetup'
 import { ProfileDialog } from './components/Profile'
 import { CheckoutChip, CheckoutDialog } from './components/Checkout'
 import { TripScreen } from './screens/TripScreen'
@@ -133,8 +133,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [setTrayOpen, trayOpen])
 
-  const connected = useTaskey((s) => s.health?.olostep.configured)
+  const [setup, setSetup] = useState(needsSetup)
+  const health = useTaskey((s) => s.health)
+  const connected = health?.olostep.configured
   const dataMode = useTaskey((s) => s.dataMode)
+  if (setup && screen === 'home' && !taskId && !goalId && !tripId) {
+    if (!health && !problem) return <main className="setup" role="status">Opening Taskey…</main>
+    if (health) return <FirstRun onFinish={() => setSetup(false)} />
+  }
   return (
     <>
       <ProfileDialog />

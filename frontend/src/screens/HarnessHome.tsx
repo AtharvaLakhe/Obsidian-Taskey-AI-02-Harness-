@@ -4,11 +4,8 @@ import {
   BedDouble,
   Calculator,
   FileText,
-  FolderOpen,
   LoaderCircle,
-  Mail,
   Mic,
-  MousePointer2,
   NotebookPen,
   Plane,
   TrainFront,
@@ -19,15 +16,12 @@ import { Pill } from '../components/ui'
 import { api, problem } from '../services/api'
 import { goalFinished, openGoal, useRuns } from '../stores/useRuns'
 import { useTaskey } from '../stores/useTaskey'
-import { cx } from '../lib/format'
 import { stateLabel } from '../lib/goal'
-import type { Goal, GoalMode } from '../types/contract'
+import type { Goal } from '../types/contract'
 import './home.css'
 
 const GOALS = [
-  { icon: Mail, text: 'Write an email to Priya saying I’ll be 10 minutes late, and send it' },
   { icon: NotebookPen, text: 'Open Notepad and draft a to-do list for tomorrow' },
-  { icon: FolderOpen, text: 'Find the latest file in Downloads and rename it to report-final' },
   { icon: Calculator, text: 'Open Calculator and work out 18% of 2,450' },
 ]
 
@@ -53,8 +47,6 @@ function recognition(): SpeechLike | null {
 
 export function HarnessHome() {
   const [text, setText] = useState('')
-  const [mode, setMode] = useState<GoalMode>('dry-run')
-  const [ocr, setOcr] = useState(false)
   const [full, setFull] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -89,7 +81,7 @@ export function HarnessHome() {
     setBusy(true)
     setError('')
     try {
-      const res = await api.startGoal(goal, mode, mode === 'live' && full && !ocr, mode === 'live' && ocr)
+      const res = await api.startGoal(goal, 'live', full)
       openGoal(res.goal_id)
       setScreen('goal')
     } catch (e) {
@@ -97,9 +89,6 @@ export function HarnessHome() {
         problem(e, 'Taskey could not reach its local service, so nothing was started.'),
       )
     } finally {
-      // Live must be chosen again for every run.
-      setMode('dry-run')
-      setOcr(false)
       setFull(false)
       setBusy(false)
     }
@@ -139,8 +128,7 @@ export function HarnessHome() {
           <div className="min-w-0">
             <h1 className="harness-title">What should Taskey do?</h1>
             <p className="mt-4 max-w-[62ch] text-[16px] leading-relaxed text-muted">
-              Describe the goal. Taskey works on your desktop with the keyboard and mouse to reach it, and asks you
-              first before anything that sends, deletes, pays or signs in.
+              Describe your goal. Leave Full permission off for approval prompts before actions like sending or deleting.
             </p>
 
             {active && current && (
@@ -171,71 +159,33 @@ export function HarnessHome() {
                 aria-label="Goal for Taskey"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void start()
-                }}
                 placeholder={listening ? 'Listening…' : 'Open Notepad and draft a to-do list for tomorrow'}
               />
               <div className="goal-bar">
-                <div className="mode" role="radiogroup" aria-label="Run mode">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === 'dry-run'}
-                    onClick={() => { setMode('dry-run'); setFull(false) }}
-                  >
-                    Dry run
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === 'live'}
-                    className="live"
-                    onClick={() => setMode('live')}
-                  >
-                    <MousePointer2 size={14} /> Live
-                  </button>
-                </div>
                 {voice && (
                   <button type="button" className="mic" title="Dictate" aria-pressed={listening} onClick={mic}>
                     <Mic />
                   </button>
                 )}
-                <button className={cx('primary', mode === 'live' && 'go-live')} disabled={busy || !text.trim()}>
+                <button className="primary go-live" disabled={busy || !text.trim()}>
                   {busy && <LoaderCircle className="animate-spin" />}
-                  {mode === 'live' ? 'Run live' : 'Plan a dry run'} <ArrowRight size={17} />
+                  Run live <ArrowRight size={17} />
                 </button>
               </div>
-              {mode === 'live' && (
-                <label className="mx-4 mt-3 flex cursor-pointer items-start gap-2.5 px-3 text-[14px] text-text">
-                  <input type="checkbox" className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]" checked={ocr}
-                    onChange={(event) => { setOcr(event.target.checked); setFull(false) }} />
-                  <span><b>OCR.space recovery.</b> If a task gets stuck, send an image of the active window to OCR.space for text recognition.</span>
-                </label>
-              )}
-              {mode === 'live' && (
-                <label className="mx-4 mt-3 flex cursor-pointer items-start gap-2.5 px-3 text-[14px] text-text">
-                  <input
-                    type="checkbox"
-                    className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]"
-                    checked={full && !ocr}
-                    disabled={ocr}
-                    onChange={(e) => setFull(e.target.checked)}
-                  />
-                  <span>
-                    <b>Full permission for this goal</b> allows Taskey to send, delete and submit without asking.
-                    Scheduled emails still require review.
-                  </span>
-                </label>
-              )}
-              <p className={cx('mode-note', mode === 'live' && 'is-live')} role="status">
-                {mode === 'live' ? (
-                  <>
-                    <TriangleAlert size={15} /> Taskey can use your keyboard and mouse. Gemini may see your screen or browser page. Use Stop to end the run.
-                  </>
-                ) : (
-                  'Dry run previews actions without posting input. Gemini may receive the goal and screen content.'
-                )}
+              <label className="mx-4 mt-3 flex cursor-pointer items-start gap-2.5 px-3 text-[14px] text-text">
+                <input
+                  type="checkbox"
+                  className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]"
+                  checked={full}
+                  onChange={(e) => setFull(e.target.checked)}
+                />
+                <span>
+                  <b>Full permission for this goal</b> allows Taskey to send, delete and submit without asking.
+                  Scheduled emails still require review.
+                </span>
+              </label>
+              <p className="mode-note is-live" role="status">
+                <TriangleAlert size={15} /> Taskey can use your keyboard and mouse. Gemini may see your screen or browser page. Use Stop to end the run.
               </p>
             </form>
 

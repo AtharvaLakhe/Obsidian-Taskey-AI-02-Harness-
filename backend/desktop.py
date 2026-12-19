@@ -66,13 +66,11 @@ def self_test():
     # No external requests, browser, installer or credentials required.
     import asyncio
     import httpx
-    from PIL import ImageGrab
     from providers.travel import airport
     from services.updates import verify, VERSION
     import json
 
     async def test():
-        assert callable(ImageGrab.grab)
         assert "/api/goal/{goal_id}/continue" in app.openapi()["paths"]
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),

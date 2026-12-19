@@ -9,15 +9,14 @@ Taskey is a local agent harness for Windows. It runs the React client and FastAP
 
 For multi-task live goals, use “then” or “after that” between tasks. Taskey tracks the order and continues after each task reports completion. When the driver gets stuck, Taskey checks a fresh screen and retries the current task once. If the action may already have run, Taskey asks you to check the result before proceeding. You can finish a task yourself and mark it complete so the run can continue.
 
-Enable **OCR.space recovery** on a live run to let Taskey send an image of the foreground window to OCR.space when a safe retry needs more context. Configure `OCR_SPACE_API_KEY` in the private backend `.env` file (the repository root from source, or `%LOCALAPPDATA%\Taskey\.env` for the installed app). The recovery prompt may include a short OCR excerpt in freefall's local run records. Leave the option off for sensitive windows.
+On first launch, connect [Gemini](https://aistudio.google.com/apikey) for desktop and browser goals and [Olostep](https://www.olostep.com/auth/) for live travel searches. You can skip each key and the tutorial. Settings lets you connect later. Taskey remembers completion in the current browser profile.
 
 Taskey drives the desktop through [freefall](https://github.com/walidboulanouar/freefall) 0.3.0 (MIT), which watches the screen and posts input. freefall runs in its own virtual environment because it pins every dependency; Taskey starts its command line and never imports it. Install it with `pwsh scripts/install_freefall.ps1`.
 
 Desktop and browser goals use Gemini. Set the Gemini key in **API keys**. The planner can receive your goal, screen images, web page labels, or an email you want drafted. Keep sensitive windows closed. Travel planning uses the separate local Ollama configuration by default. Olostep handles web research for travel. See [security and privacy](SECURITY.md) for what is stored and transmitted.
 
-- **Dry run** previews steps without posting input. Desktop planning can still use screenshots. Browser previews leave Chrome alone.
 - **Live** runs on your real desktop. Check the target window and the proposed action before approving. A confirmation expires after 60 seconds.
-- **Full permission** applies to one live goal and can allow sending, deleting and submitting without another prompt. OCR recovery is a separate option.
+- **Full permission** applies to one live goal and can allow sending, deleting and submitting without another prompt.
 - **Email** uses recipients in your request. Review the message and any repeat times. Scheduled sends require review even with Full permission. A reminder alone authorizes no repeat. Keep Taskey running for a scheduled email and use the goal screen to cancel pending sends.
 - **Stop** ends the current goal. The desktop driver also supports pressing Esc twice. Review the result in the target app before relying on the model's report.
 
