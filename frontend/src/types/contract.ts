@@ -524,6 +524,7 @@ export interface Goal {
   steps: GoalStep[]
   confirmation?: GoalConfirmation | null
   milestones?: string[]
+  scheduled?: { at: string; what: string; state: string; goal_id?: string }[]
   completed?: string[]
   activity?: string | null
   question?: string | null

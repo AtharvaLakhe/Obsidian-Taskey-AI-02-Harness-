@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { HarnessPanel } from '../components/HarnessPanel'
 import { Pill } from '../components/ui'
-import { api, ApiError, problem } from '../services/api'
+import { api, problem } from '../services/api'
 import { goalFinished, openGoal, useRuns } from '../stores/useRuns'
 import { useTaskey } from '../stores/useTaskey'
 import { cx } from '../lib/format'
@@ -55,21 +55,7 @@ export function HarnessHome() {
   const [text, setText] = useState('')
   const [mode, setMode] = useState<GoalMode>('dry-run')
   const [ocr, setOcr] = useState(false)
-  const [full, setFull] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('taskey.fullPermission') !== '0'  // on unless turned off
-    } catch {
-      return true
-    }
-  })
-  function chooseFull(on: boolean) {
-    setFull(on)
-    try {
-      localStorage.setItem('taskey.fullPermission', on ? '1' : '0')
-    } catch {
-      /* preference only */
-    }
-  }
+  const [full, setFull] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [history, setHistory] = useState<Goal[] | null>(null)
@@ -103,19 +89,18 @@ export function HarnessHome() {
     setBusy(true)
     setError('')
     try {
-      const res = await api.startGoal(goal, mode, mode === 'live' && full, mode === 'live' && ocr)
+      const res = await api.startGoal(goal, mode, mode === 'live' && full && !ocr, mode === 'live' && ocr)
       openGoal(res.goal_id)
       setScreen('goal')
     } catch (e) {
       setError(
-        e instanceof ApiError && e.status === 409
-          ? 'Another goal is already running — one desktop, one driver. Stop it or wait for it to finish.'
-          : problem(e, 'Taskey could not reach its local service, so nothing was started.'),
+        problem(e, 'Taskey could not reach its local service, so nothing was started.'),
       )
     } finally {
       // Live must be chosen again for every run.
       setMode('dry-run')
       setOcr(false)
+      setFull(false)
       setBusy(false)
     }
   }
@@ -197,7 +182,7 @@ export function HarnessHome() {
                     type="button"
                     role="radio"
                     aria-checked={mode === 'dry-run'}
-                    onClick={() => setMode('dry-run')}
+                    onClick={() => { setMode('dry-run'); setFull(false) }}
                   >
                     Dry run
                   </button>
@@ -224,7 +209,7 @@ export function HarnessHome() {
               {mode === 'live' && (
                 <label className="mx-4 mt-3 flex cursor-pointer items-start gap-2.5 px-3 text-[14px] text-text">
                   <input type="checkbox" className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]" checked={ocr}
-                    onChange={(event) => setOcr(event.target.checked)} />
+                    onChange={(event) => { setOcr(event.target.checked); setFull(false) }} />
                   <span><b>OCR.space recovery.</b> If a task gets stuck, send an image of the active window to OCR.space for text recognition.</span>
                 </label>
               )}
@@ -235,22 +220,21 @@ export function HarnessHome() {
                     className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]"
                     checked={full && !ocr}
                     disabled={ocr}
-                    onChange={(e) => chooseFull(e.target.checked)}
+                    onChange={(e) => setFull(e.target.checked)}
                   />
                   <span>
-                    <b>Full permission</b> — act without asking. Taskey will send, delete and press Enter on its own.
-                    Passwords and closing apps still require approval. A stuck task is not retried automatically, so nothing is sent twice.
+                    <b>Full permission for this goal</b> allows Taskey to send, delete and submit without asking.
+                    Scheduled emails still require review.
                   </span>
                 </label>
               )}
               <p className={cx('mode-note', mode === 'live' && 'is-live')} role="status">
                 {mode === 'live' ? (
                   <>
-                    <TriangleAlert size={15} /> Live: Taskey will use your keyboard and mouse. Press Esc twice anywhere to
-                    stop it.
+                    <TriangleAlert size={15} /> Taskey can use your keyboard and mouse. Gemini may see your screen or browser page. Use Stop to end the run.
                   </>
                 ) : (
-                  'Dry run plans the steps and shows them here. Nothing on your desktop is touched.'
+                  'Dry run previews actions without posting input. Gemini may receive the goal and screen content.'
                 )}
               </p>
             </form>

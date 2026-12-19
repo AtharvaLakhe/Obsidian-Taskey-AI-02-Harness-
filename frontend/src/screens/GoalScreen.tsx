@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { HarnessPanel } from '../components/HarnessPanel'
 import { Button, Pill, Pulse, Shimmer } from '../components/ui'
-import { answerGoal, closeGoal, continueGoal, goalFinished, stopGoal, useRuns } from '../stores/useRuns'
+import { answerGoal, closeGoal, continueGoal, goalFinished, openGoal, stopGoal, useRuns } from '../stores/useRuns'
 import { useTaskey } from '../stores/useTaskey'
 import { useNow } from '../hooks/useTaskeyHooks'
 import { clock, cx, elapsedFrom } from '../lib/format'
@@ -116,11 +116,27 @@ export function GoalScreen() {
           )}
           {goal?.full_permission && (
             <p className="mt-2 inline-flex rounded-full border border-[#b4532a]/40 bg-[#b4532a]/10 px-3 py-1 text-[12.5px] font-semibold text-[#7a2f13]">
-              Full permission: Taskey acts without asking (it still asks before passwords and closing apps)
+              Full permission applies to this goal. Scheduled emails still require review.
             </p>
           )}
         </header>
 
+        {goal?.scheduled?.map((item) => item.goal_id && (
+          <button key={item.goal_id} onClick={() => openGoal(item.goal_id!)}
+            className="mb-4 block text-sm font-semibold text-accent">
+            Review repeat email · {new Date(item.at).toLocaleString()}
+          </button>
+        ))}
+        {goal?.scheduled?.some((item) => item.state === 'scheduled') && (
+          <section className="mb-5 rounded-xl border border-line p-4 text-sm">
+            {goal.scheduled.filter((item) => item.state === 'scheduled').map((item) => (
+              <p key={item.at}>{item.what} · {new Date(item.at).toLocaleString()}</p>
+            ))}
+            <button className="mt-2 font-semibold text-error" onClick={() => void stopGoal()}>
+              Cancel scheduled emails
+            </button>
+          </section>
+        )}
         {error && (
           <p role="alert" className="mb-5 rounded-xl border border-error/30 bg-error/[0.06] px-4 py-3 text-[13.5px] text-error">
             {error}
@@ -160,7 +176,7 @@ export function GoalScreen() {
                       <Pulse /> Waiting for the first step
                     </div>
                     <p className="mt-1.5 text-[13px] text-muted">
-                      A local model can take around 20 seconds to plan its first turn.
+                      Planning can take a few seconds.
                     </p>
                   </>
                 )}
@@ -351,7 +367,7 @@ function ConfirmCard({ goal, now }: { goal: Goal; now: number }) {
           <code className="mt-1.5 block text-[22px] leading-snug font-semibold text-text [overflow-wrap:anywhere]">
             {c.action}
           </code>
-          <p className="mt-2 text-[14.5px] text-text/85">Why it asks: {c.reason}</p>
+          <p className="mt-2 whitespace-pre-wrap text-[14.5px] text-text/85 [overflow-wrap:anywhere]">{c.reason}</p>
           {c.target_unknown && (
             <p className="mt-3 rounded-xl border border-error/40 bg-error/10 px-3.5 py-2.5 text-[14px] font-semibold text-error">
               Taskey can&rsquo;t tell which window or field this goes into. Look at your screen

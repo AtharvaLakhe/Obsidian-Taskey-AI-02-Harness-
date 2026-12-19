@@ -34,7 +34,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from harness import agentic, browser_agent, email_skill
 from paths import CACHE, DESKTOP, ROOT
@@ -157,6 +157,8 @@ class GoalRun:
     email: Any = None
     scheduled: list[dict[str, Any]] = field(default_factory=list)
     timers: list[Any] = field(default_factory=list)
+    schedule_approved: bool = False
+    cancel_requested: threading.Event = field(default_factory=threading.Event)
     stages: dict[str, dict[str, Any]] = field(default_factory=agentic.new_stages)
     lessons: str = ""
     _confirm_seq: int = 0
@@ -208,6 +210,9 @@ GoalRun.new_step = _new_step  # type: ignore[attr-defined]
 
 def _browser_ask(run: GoalRun, step: Step, action: str, reason: str) -> bool:
     """Same Approve / Deny relay as freefall's prompt; silence for 60 s is no."""
+    if run.cancel_requested.is_set():
+        return False
+    _show_taskey(run, True)
     run._confirm_seq += 1
     run.reply = False
     run.answer_event.clear()
@@ -220,7 +225,13 @@ def _browser_ask(run: GoalRun, step: Step, action: str, reason: str) -> bool:
     run.confirmation = None
     if run.state == "needs_confirmation":
         run.state = "running"
-    return answered and run.reply
+    if run.cancel_requested.is_set():
+        run.state = "stopped"
+        return False
+    if answered and run.reply:
+        _show_taskey(run, False)
+        return True
+    return False
 
 
 def _browser_record(run: GoalRun, step: Step) -> None:
@@ -452,7 +463,7 @@ def _reader(run: GoalRun, prompt: str) -> None:
                 _emit(run, "goal_progress", run.activity)
                 continue
             if (
-                run.mode == "live" and run.result_status in RECOVERABLE and not run._approved
+                run.mode == "live" and run.engine != "email" and run.result_status in RECOVERABLE and not run._approved
                 and not run.full_permission and not retried
             ):
                 retried = True
@@ -549,12 +560,12 @@ def _finish(run: GoalRun, code: int | None) -> None:
                 if not run.result_status and run.log:
                     run.error += f": {run.log[-1][:200]}"
             event, message, status = "goal_failed", run.error, "failed"
+        if run.state == "done":
+            _schedule_followups(run)
         if _active is run:
             _active = None
     _close_loop(run)
     _emit(run, event, message, status=status, snapshot=run.snapshot(with_steps=False))
-    if run.state == "done":
-        _schedule_followups(run)
 
 
 def _close_loop(run: GoalRun) -> None:
@@ -689,10 +700,14 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
     # the web ("open notepad, then open chrome") stays with freefall, which drives both.
     browser = (browser_agent.is_browser_goal(goal) and browser_agent.available()
                and len(split_goal(goal)) == 1)
-    email = email_skill.looks_like_email(goal) and bool(gemini_key())
+    email = email_skill.looks_like_email(goal)
+    if email and not email_skill.ADDRESS.search(goal):
+        raise HTTPException(422, "Include the recipient’s email address so Taskey can verify it.")
+    if email and not gemini_key():
+        raise HTTPException(409, "Add your Gemini API key to plan email safely.")
     if planner().startswith("gemini:") and not gemini_key():
         raise HTTPException(409, "Add your Gemini API key in Settings. Taskey uses Gemini to plan every goal.")
-    if not browser and not installed():
+    if (email or not browser) and not installed():
         raise HTTPException(503, "freefall is not installed. Run scripts/install_freefall.ps1.")
     with _lock:
         if _active is not None:
@@ -717,7 +732,10 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
         RUNS[run.goal_id] = run
         _active = run
         while len(RUNS) > MAX_RUNS:
-            RUNS.pop(next(iter(RUNS)))
+            old = RUNS.pop(next(iter(RUNS)))
+            old.cancel_requested.set()
+            for timer in old.timers:
+                timer.cancel()
     _loop = asyncio.get_running_loop()
     _begin(run)
     _show_taskey(run, False)
@@ -737,43 +755,57 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
 
 
 def _email_flow(run: GoalRun, plan: Any = None) -> None:
-    """Plan the email with Gemini, open Gmail's prefilled compose window, then let freefall
-    press Send. A goal that turns out not to be an email continues as a normal desktop goal."""
-    try:
-        plan = plan or email_skill.plan(run.goal)
-    except Exception as exc:
-        plan = None
-        run.log.append(f"email plan failed: {type(exc).__name__}: {str(exc)[:160]}")
-    if plan is None:
-        run.engine = "desktop"
-        run.milestones = split_goal(run.goal) if run.mode == "live" else [run.goal]
-        _stage(run, "understand", "done", "Not a sendable email after all: handed to the freefall desktop agent")
-        _start_reader(run, _milestone_prompt(run))
+    """Review the exact message before opening Gmail. A repeat uses the approved plan."""
+    repeat = plan is not None
+    if not repeat:
+        try:
+            plan = email_skill.plan(run.goal)
+        except Exception:
+            plan = None
+    if run.cancel_requested.is_set() or plan is None:
+        run.error = "Could not verify the email plan. Check the recipient and Gemini connection. No email was opened."
+        _finish(run, None)
         return
     run.email = plan
     _stage(run, "plan", "done", f"Gemini wrote \"{plan.subject}\" to {', '.join(plan.to)}"
            + (f"; send again in {', '.join(f'{m:g}' for m in plan.send_again_after_minutes)} min"
               if plan.send_again_after_minutes else ""))
     step = run.new_step("0.1", f"open Gmail compose to {', '.join(plan.to)}")
-    step.gate = "allow"
+    review = (run.mode == "live" and plan.send and not repeat
+              and (not run.full_permission or bool(plan.send_again_after_minutes)))
+    step.gate = "confirm" if review else "allow"
+    if review:
+        schedule = ", ".join(f"{m:g} min" for m in plan.send_again_after_minutes)
+        action = f"Send {plan.summary()}" + (f" and repeat after {schedule}" if schedule else "")
+        if not _browser_ask(run, step, action, plan.body):
+            run.error = "Email approval was declined or expired. No email was opened."
+            _finish(run, None)
+            return
+        run.schedule_approved = bool(schedule)
+    if run.mode == "live":
+        try:
+            with _lock:
+                if not run.cancel_requested.is_set():
+                    email_skill.open_compose(plan)
+                    step.posted = True
+        except (OSError, ValueError):
+            run.error = "Could not open Gmail in the selected browser."
+        if not step.posted:
+            _finish(run, None)
+            return
+    _browser_record(run, step)
     if run.mode == "dry-run" or not plan.send:
-        if run.mode == "live":
-            email_skill.open_compose(plan)
-            step.posted = True
-        _browser_record(run, step)
-        run.milestones = [run.goal]
         run.completed = [run.goal]
         run.result_status = "done"
-        run.result = (f"Would email {plan.summary()}" if run.mode == "dry-run"
+        run.result = (f"Would email {plan.summary()}" if run.mode == "dry-run" and plan.send
+                      else f"Would draft {plan.summary()}" if run.mode == "dry-run"
                       else f"Opened a draft to {plan.summary()} for you to review")
         _finish(run, 0)
         return
-    email_skill.open_compose(plan)
-    step.posted = True
-    _browser_record(run, step)
-    if run.state == "stopped":
+    time.sleep(5)
+    if run.cancel_requested.is_set():
+        _finish(run, None)
         return
-    time.sleep(5)  # let Gmail open the compose window before freefall looks at the screen
     run.milestones = [email_skill.SEND_PROMPT]
     _start_reader(run, _milestone_prompt(run))
 
@@ -789,7 +821,8 @@ def schedule_later(delay: float, fn: Any, *args: Any) -> Any:
 def _schedule_followups(run: GoalRun) -> None:
     """After a successful send, run "send it again in N minutes" requests on time."""
     plan = run.email
-    if not plan or run.engine != "email" or run.mode != "live":
+    if (not plan or not plan.send or not run.schedule_approved or run.cancel_requested.is_set()
+            or run.engine != "email" or run.mode != "live" or run.scheduled):
         return
     for minutes in plan.send_again_after_minutes:
         due = datetime.now(timezone.utc).timestamp() + minutes * 60
@@ -804,18 +837,21 @@ def _send_again(origin: GoalRun, plan: Any, entry: dict[str, Any]) -> None:
     global _active
     for _ in range(120):  # wait up to 30 min for the desktop to be free
         with _lock:
+            if origin.cancel_requested.is_set() or entry["state"] != "scheduled":
+                return
             if _active is None:
                 run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=entry["what"], mode="live",
-                              milestones=[entry["what"]], full_permission=origin.full_permission,
+                              milestones=[entry["what"]], full_permission=False,
                               engine="email", model=planner())
                 RUNS[run.goal_id] = run
                 _active = run
+                entry.update(state="started", goal_id=run.goal_id)
                 break
-        time.sleep(15)
+        if origin.cancel_requested.wait(15):
+            return
     else:
         entry["state"] = "skipped: the desktop stayed busy"
         return
-    entry["state"] = f"started as {run.goal_id}"
     plan = replace(plan, send_again_after_minutes=[])  # a repeat never schedules more repeats
     _emit(run, "goal_started", f"Scheduled: {entry['what']}", snapshot=run.snapshot(with_steps=False))
     _begin(run)
@@ -830,9 +866,14 @@ def _browser_finish(run: GoalRun, code: int | None) -> None:
 
 
 def answer(run: GoalRun, approve: bool, confirmation_id: int | None = None) -> None:
-    if run.state != "needs_confirmation" or run.confirmation is None:
+    with _lock:
+        _answer_pending(run, approve, confirmation_id)
+
+
+def _answer_pending(run: GoalRun, approve: bool, confirmation_id: int | None) -> None:
+    if run.state != "needs_confirmation" or run.confirmation is None or run.cancel_requested.is_set():
         raise HTTPException(409, "Nothing is waiting for your confirmation.")
-    if confirmation_id is not None and confirmation_id != run.confirmation["id"]:
+    if confirmation_id != run.confirmation["id"]:
         raise HTTPException(409, "The pending action changed. Review the current confirmation.")
     asked = datetime.fromisoformat(run.confirmation["asked_at"])
     if (datetime.now(timezone.utc) - asked).total_seconds() > CONFIRM_TIMEOUT_S:
@@ -842,7 +883,7 @@ def answer(run: GoalRun, approve: bool, confirmation_id: int | None = None) -> N
     run._declined |= not approve
     run.confirmation = None
     run.state = "running"
-    if run.engine == "browser":
+    if run.engine == "browser" or (run.engine == "email" and run.process is None):
         run.reply = approve
         run.answer_event.set()
         _emit(run, "goal_confirmation_answered",
@@ -858,12 +899,13 @@ def answer(run: GoalRun, approve: bool, confirmation_id: int | None = None) -> N
 
 
 def stop(run: GoalRun) -> None:
-    for timer in run.timers:
-        timer.cancel()
-    for entry in run.scheduled:
-        if entry["state"] == "scheduled":
-            entry["state"] = "cancelled"
     with _lock:
+        run.cancel_requested.set()
+        for timer in run.timers:
+            timer.cancel()
+        for entry in run.scheduled:
+            if entry["state"] == "scheduled":
+                entry["state"] = "cancelled"
         if run.state in ("done", "failed", "stopped"):
             return
         paused = run.state == "needs_input"
@@ -873,7 +915,7 @@ def stop(run: GoalRun) -> None:
         proc = run.process
     if paused:
         _finish(run, None)
-    if run.engine == "browser":
+    if run.engine == "browser" or (run.engine == "email" and proc is None):
         run.reply = False
         run.answer_event.set()  # the loop sees "stopped" before its next action
         return
@@ -906,20 +948,22 @@ def stop_all() -> None:
 # ---------------------------------------------------------------------------
 
 class GoalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     goal: str = Field(min_length=3, max_length=1000)
     mode: str = Field(default="dry-run", pattern="^(dry-run|live)$")
-    full_permission: bool = False
-    ocr_recovery: bool = False
+    full_permission: StrictBool = False
+    ocr_recovery: StrictBool = False
 
 
 class Answer(BaseModel):
-    approve: bool
-    confirmation_id: int | None = None
+    model_config = ConfigDict(extra="forbid")
+    approve: StrictBool
+    confirmation_id: int = Field(strict=True, ge=1)
 
 
 class Clarification(BaseModel):
     text: str = Field(default="", max_length=600)
-    completed: bool = False
+    completed: StrictBool = False
 
 
 @router.post("/goal/{goal_id}/continue")
@@ -960,6 +1004,8 @@ def _get(goal_id: str) -> GoalRun:
 
 @router.post("/goal")
 async def create_goal(body: GoalRequest) -> dict[str, Any]:
+    if (body.full_permission and body.ocr_recovery) or (body.mode != "live" and (body.full_permission or body.ocr_recovery)):
+        raise HTTPException(422, "Select one live permission option or use dry run.")
     run = start(body.goal.strip(), body.mode, body.full_permission, body.ocr_recovery)
     return {"goal_id": run.goal_id}
 

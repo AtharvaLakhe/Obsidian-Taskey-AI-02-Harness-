@@ -43,7 +43,7 @@ PLAN_SCHEMA = {
         "send_again_after_minutes": {
             "type": "array", "items": {"type": "number"},
             "description": "Delays in minutes for any requests to send the same email again later, "
-                           "including 'set a reminder to send it again in N minutes'. Empty if none."},
+                           "only if explicitly requested. A reminder is not a send. Empty if none."},
     },
     "required": ["to", "subject", "body", "browser", "send", "send_again_after_minutes"],
 }
@@ -59,7 +59,7 @@ class EmailPlan:
     subject: str
     body: str
     browser: str = "default"
-    send: bool = True
+    send: bool = False
     send_again_after_minutes: list[float] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -70,7 +70,9 @@ class EmailPlan:
 
 
 def looks_like_email(goal: str) -> bool:
-    return bool(ADDRESS.search(goal) and MAIL_WORD.search(goal))
+    outgoing = re.search(r"\b(send|resend|draft|write|compose|forward|reply)\b", goal, re.I)
+    return bool((MAIL_WORD.search(goal) and (ADDRESS.search(goal) or outgoing))
+                or (ADDRESS.search(goal) and re.search(r"\b(send|resend|forward)\b", goal, re.I)))
 
 
 def plan(goal: str) -> EmailPlan | None:
@@ -90,18 +92,36 @@ def plan(goal: str) -> EmailPlan | None:
 
 
 def validate(goal: str, data: dict[str, Any]) -> EmailPlan | None:
-    written = {a.lower() for a in ADDRESS.findall(goal)}
-    to = [a.strip() for a in data.get("to", []) if a.strip().lower() in written]
-    subject = str(data.get("subject", "")).strip()[:200]
-    body = str(data.get("body", "")).strip()
-    if not to or not body:
+    if not isinstance(data, dict) or not isinstance(data.get("to"), list):
         return None
-    delays = [float(m) for m in data.get("send_again_after_minutes", [])
-              if isinstance(m, (int, float)) and 0 < m <= 24 * 60][:3]
-    browser = str(data.get("browser") or "")
-    browser = browser if browser in BROWSERS else "default"
-    return EmailPlan(to=to, subject=subject or "(no subject)", body=body, browser=browser,
-                     send=bool(data.get("send", True)), send_again_after_minutes=delays)
+    written = {a.casefold(): a for a in ADDRESS.findall(goal)}
+    to = list(dict.fromkeys(written[a.strip().casefold()] for a in data["to"]
+                            if isinstance(a, str) and a.strip().casefold() in written))
+    body, subject = data.get("body"), data.get("subject", "")
+    if (not to or not isinstance(body, str) or not body.strip() or len(body) > 8000
+            or not isinstance(subject, str) or "\x00" in body):
+        return None
+    subject = " ".join(subject.split())[:200] or "(no subject)"
+    text = ADDRESS.sub(" ", goal.casefold()).replace("’", "'")
+    negative = re.search(r"\b(?:don'?t|do not|never|without|no|not)\s+(?:\w+\s+){0,2}(?:re)?send(?:ing)?\b", text)
+    request = re.split(r"\b(?:remind(?:er)?s?|reminder)\b", text, 1)[0]
+    send = (data.get("send") is True and not negative and
+            bool(re.search(r"\b(?:send|resend|forward)\b", request)))
+    delays = []
+    if send and not re.search(r"\bremind(?:er)?s?\b", text):
+        repeat = re.search(r"\b(?:resend|send\b.{0,80}?\bagain|send\b.{0,40}?\bonce more)\b", text)
+        proposed = data.get("send_again_after_minutes")
+        if repeat and isinstance(proposed, list):
+            for value, unit in re.findall(r"\b(\d{1,4}(?:\.\d{1,2})?)\s*(min(?:ute)?s?|hours?|hrs?)\b",
+                                          text[repeat.start():]):
+                minutes = float(value) * (60 if unit.startswith("h") else 1)
+                if (0 < minutes <= 1440 and minutes not in delays
+                        and any(type(m) in (int, float) and m == minutes for m in proposed)):
+                    delays.append(minutes)
+    browser = data.get("browser")
+    return EmailPlan(to=to, subject=subject, body=body.strip(),
+                     browser=browser if isinstance(browser, str) and browser in BROWSERS else "default",
+                     send=send, send_again_after_minutes=delays[:3])
 
 
 def compose_url(p: EmailPlan) -> str:
