@@ -15,6 +15,7 @@ The model is the local Ollama `qwen3.5:4b`. Nothing leaves the PC. A 4B model is
 - **Dry run** is the default. freefall plans each step from a screenshot and posts nothing.
 - **Live** uses the real keyboard and mouse, and needs an explicit choice for each goal.
 - **Confirmations.** freefall's safety gate asks before sending a message or email, deleting, paying, entering credentials, closing windows and typing a line break. Taskey shows each one as an Approve / Deny card. Taskey never answers for you; no answer within 60 seconds counts as no.
+- **Full permission** (Live only, off by default) runs freefall with `--no-confirm`: no Approve / Deny cards. freefall still refuses dangerous shell text and still asks before entering credentials and before quitting apps or closing windows.
 - **Stopping.** Press Esc twice anywhere, or use Stop in Taskey.
 - **One goal at a time**, because there is one keyboard and one mouse.
 - **Results are claims.** A finished goal shows what the model reports. freefall's own "unverified" result is shown as a failure, not as done.

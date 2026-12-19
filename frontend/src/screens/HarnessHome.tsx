@@ -54,6 +54,21 @@ function recognition(): SpeechLike | null {
 export function HarnessHome() {
   const [text, setText] = useState('')
   const [mode, setMode] = useState<GoalMode>('dry-run')
+  const [full, setFull] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('taskey.fullPermission') === '1'
+    } catch {
+      return false
+    }
+  })
+  function chooseFull(on: boolean) {
+    setFull(on)
+    try {
+      localStorage.setItem('taskey.fullPermission', on ? '1' : '0')
+    } catch {
+      /* preference only */
+    }
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [history, setHistory] = useState<Goal[] | null>(null)
@@ -87,7 +102,7 @@ export function HarnessHome() {
     setBusy(true)
     setError('')
     try {
-      const res = await api.startGoal(goal, mode)
+      const res = await api.startGoal(goal, mode, mode === 'live' && full)
       openGoal(res.goal_id)
       setScreen('goal')
     } catch (e) {
@@ -204,6 +219,20 @@ export function HarnessHome() {
                   {mode === 'live' ? 'Run live' : 'Plan a dry run'} <ArrowRight size={17} />
                 </button>
               </div>
+              {mode === 'live' && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[14px] text-text">
+                  <input
+                    type="checkbox"
+                    className="mt-[3px] size-4 accent-[#b4532a]"
+                    checked={full}
+                    onChange={(e) => chooseFull(e.target.checked)}
+                  />
+                  <span>
+                    <b>Full permission</b> — act without asking. Taskey will send, delete and press Enter on its own.
+                    It still refuses dangerous commands and still asks before entering a password or closing an app.
+                  </span>
+                </label>
+              )}
               <p className={cx('mode-note', mode === 'live' && 'is-live')} role="status">
                 {mode === 'live' ? (
                   <>

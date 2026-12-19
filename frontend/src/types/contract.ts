@@ -510,6 +510,7 @@ export interface Goal {
   turns?: number | null
   steps: GoalStep[]
   confirmation?: GoalConfirmation | null
+  full_permission?: boolean
   result?: string | null
   error?: string | null
   started_at?: string | null

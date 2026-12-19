@@ -93,6 +93,7 @@ class GoalRun:
     goal_id: str
     goal: str
     mode: str
+    full_permission: bool = False
     state: str = "starting"
     turns: int = 0
     steps: list[Step] = field(default_factory=list)
@@ -110,6 +111,7 @@ class GoalRun:
     def snapshot(self, with_steps: bool = True) -> dict[str, Any]:
         data: dict[str, Any] = {
             "goal_id": self.goal_id, "goal": self.goal, "mode": self.mode,
+            "full_permission": self.full_permission,
             "state": self.state, "model": MODEL, "turns": self.turns,
             "confirmation": self.confirmation, "result": self.result,
             "result_status": self.result_status, "error": self.error,
@@ -301,7 +303,7 @@ def ensure_config() -> None:
         FREEFALL_CONFIG.write_text(CONFIG_TEXT, encoding="utf-8")
 
 
-def start(goal: str, mode: str) -> GoalRun:
+def start(goal: str, mode: str, full_permission: bool = False) -> GoalRun:
     global _active, _loop
     if not installed():
         raise HTTPException(503, "freefall is not installed. Run scripts/install_freefall.ps1.")
@@ -309,12 +311,17 @@ def start(goal: str, mode: str) -> GoalRun:
         if _active is not None and _active.state not in ("done", "failed", "stopped"):
             raise HTTPException(409, "Another goal is running. Stop it first - one desktop, one driver.")
         ensure_config()
-        run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode)
+        run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode,
+                      full_permission=full_permission and mode == "live")
         args = [*freefall_command(), "run", "--config", str(FREEFALL_CONFIG),
                 "--text", goal, "--runs-dir", str(FREEFALL_HOME / "freefall-runs")]
         if mode == "live":
             # The user's explicit Live click is the consent freefall's own prompt asks for.
             args += ["--live", "--yes-live"]
+        if run.full_permission:
+            # The user turned questions off. freefall still denies dangerous shell
+            # text and still asks before entering credentials and before quit/close.
+            args.append("--no-confirm")
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
         run.process = subprocess.Popen(
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -381,6 +388,7 @@ def stop_all() -> None:
 class GoalRequest(BaseModel):
     goal: str = Field(min_length=3, max_length=500)
     mode: str = Field(default="dry-run", pattern="^(dry-run|live)$")
+    full_permission: bool = False
 
 
 class Answer(BaseModel):
@@ -396,7 +404,7 @@ def _get(goal_id: str) -> GoalRun:
 
 @router.post("/goal")
 async def create_goal(body: GoalRequest) -> dict[str, Any]:
-    run = start(body.goal.strip(), body.mode)
+    run = start(body.goal.strip(), body.mode, body.full_permission)
     return {"goal_id": run.goal_id}
 
 

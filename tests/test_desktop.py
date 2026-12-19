@@ -161,6 +161,24 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("--yes-live", captured[1])
         self.assertNotIn("--no-confirm", captured[1])
 
+    async def test_full_permission_turns_questions_off_only_for_live(self):
+        captured = []
+        real = desktop.subprocess.Popen
+
+        def spy(args, **kwargs):
+            captured.append(args)
+            return real(args, **kwargs)
+
+        with patch.object(desktop.subprocess, "Popen", spy):
+            run = desktop.start("open notepad", "dry-run", full_permission=True)
+            await self.wait(run, "done", "failed")
+            self.assertFalse(run.full_permission)
+            run = desktop.start("open notepad", "live", full_permission=True)
+            await self.wait(run, "done", "failed")
+            self.assertTrue(run.snapshot()["full_permission"])
+        self.assertNotIn("--no-confirm", captured[0])
+        self.assertIn("--no-confirm", captured[1])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

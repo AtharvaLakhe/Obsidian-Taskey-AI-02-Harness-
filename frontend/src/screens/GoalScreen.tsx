@@ -106,6 +106,11 @@ export function GoalScreen() {
               Taskey is using your keyboard and mouse. Press Esc twice anywhere to stop it.
             </p>
           )}
+          {goal?.full_permission && (
+            <p className="mt-2 inline-flex rounded-full border border-[#b4532a]/40 bg-[#b4532a]/10 px-3 py-1 text-[12.5px] font-semibold text-[#7a2f13]">
+              Full permission: Taskey acts without asking (it still asks before passwords and closing apps)
+            </p>
+          )}
         </header>
 
         {error && (
