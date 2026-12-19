@@ -3,7 +3,6 @@ import { ProfileDialog } from './components/Profile'
 import { CheckoutChip, CheckoutDialog } from './components/Checkout'
 import { TripScreen } from './screens/TripScreen'
 import { HarnessHome } from './screens/HarnessHome'
-import { ChatHome } from './screens/ChatHome'
 import { GoalScreen } from './screens/GoalScreen'
 import { closeTrip, openGoal, openTrip, storedGoal, storedTrip, trackCheckout, useRuns } from './stores/useRuns'
 import './automation.css'
@@ -170,10 +169,7 @@ export default function App() {
               Start new search
             </button>
           )}
-          <div className={screen === 'home' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-            <ChatHome active={screen === 'home'} />
-          </div>
-          {screen !== 'home' && <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait">
             <motion.div
               key={screen}
               initial={{ opacity: 0, y: 10 }}
@@ -182,7 +178,7 @@ export default function App() {
               transition={{ duration: 0.34, ease: [0.3, 0, 0, 1] }}
               className="flex min-h-0 flex-1 flex-col"
             >
-              {screen === 'desktop' && <HarnessHome />}
+              {(screen === 'home' || screen === 'desktop') && <HarnessHome />}
               {screen === 'travel' && (connected || dataMode === 'recorded'
                 ? <HomeScreen library={library} onLibrary={setLibrary} />
                 : <KeySetup retry={retry} problem={problem} />)}
@@ -193,7 +189,7 @@ export default function App() {
               {screen === 'compare' && <ComparisonScreen />}
               {screen === 'checkout' && <CheckoutScreen />}
             </motion.div>
-          </AnimatePresence>}
+          </AnimatePresence>
         </main>
 
         <ApprovalWidget />

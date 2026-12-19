@@ -39,7 +39,7 @@ from services.summary import render_summary  # noqa: E402
 from workflows.orchestrator import Task, WorkflowConflict, orchestrator  # noqa: E402
 from workflows.trip import router as trip_router  # noqa: E402
 from services.ask import router as ask_router  # noqa: E402
-from harness import chat, desktop  # noqa: E402
+from harness import desktop  # noqa: E402
 
 
 background_jobs: set[asyncio.Task] = set()
@@ -375,7 +375,6 @@ app.include_router(updates.router)
 app.include_router(trip_router)
 app.include_router(ask_router)
 app.include_router(desktop.router)
-app.include_router(chat.router)
 
 
 @app.websocket("/ws/{task_id}")

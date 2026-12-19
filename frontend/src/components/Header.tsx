@@ -298,7 +298,7 @@ export function Header({ library, onLibrary }: Library) {
         <TaskeyWordmark />
       </button>
       <nav>
-        {screen !== 'desktop' && (
+        {screen !== 'desktop' && screen !== 'home' && (
           <button onClick={() => leave('desktop')} title="Desktop goals">
             <Target />
             <span>Desktop</span>

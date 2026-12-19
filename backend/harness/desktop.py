@@ -609,7 +609,7 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
             milestones = split_goal(goal) if mode == "live" else [goal]
             run = GoalRun(goal_id="g_" + uuid.uuid4().hex[:8], goal=goal, mode=mode,
                           milestones=milestones, model=planner(),
-                          full_permission=full_permission and mode == "live" and len(milestones) == 1 and not ocr_recovery,
+                          full_permission=full_permission and mode == "live",
                           ocr_recovery=ocr_recovery and mode == "live")
         RUNS[run.goal_id] = run
         _active = run

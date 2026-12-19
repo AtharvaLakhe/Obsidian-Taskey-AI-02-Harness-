@@ -16,6 +16,8 @@ def out(line: str, end: str = "\n") -> None:
 
 
 def ask(desc: str, reason: str) -> bool:
+    if "--no-confirm" in args:
+        return True
     sys.stdout.write(f"\n[confirm] {desc}  ({reason}). Run it? [y/N] ")
     sys.stdout.flush()
     answer = sys.stdin.readline()

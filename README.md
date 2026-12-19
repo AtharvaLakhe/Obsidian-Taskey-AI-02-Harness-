@@ -4,18 +4,6 @@
 
 Taskey is a local agent harness for Windows. It runs the React client and FastAPI server together on Windows x64 in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
 
-## Chat, research, and email drafts
-
-Chat is the home screen. The **Desktop** and **Travel** buttons open the existing skills.
-
-- **Chat** and **Email draft** use Gemini (add your key in Settings). Chat sends text to Google and can ask for missing details before drafting.
-- **Research** sends a public search query to Olostep, reads up to four results, and uses Gemini to summarize the evidence. Connect Olostep in Settings. Research uses credits and carries source links in the response. Avoid including personal information in public research requests.
-- **Open Taskey browser**, source links, and webmail handoff use a dedicated Microsoft Edge profile. Sign in yourself. Review and copy a draft, then paste and send it yourself in webmail. The chat has no browser write or desktop input tools.
-- The transcript is kept in memory for the current Taskey window.
-
-Chat needs a Gemini API key, added in Settings. No other install step is needed.
-
-The source tree is version 1.2.0 in development. The download page still serves 1.1.5, the travel-only release.
 
 ## Desktop goals
 

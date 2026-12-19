@@ -164,10 +164,18 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(run.completed), 3)
         self.assertEqual(run._attempt, 4)
 
-    async def test_full_permission_cannot_disable_approvals_for_multi_task_goals(self):
+    async def test_full_permission_covers_multi_task_goals(self):
+        # User decision: Full permission carries on through every task without asking.
         run = desktop.start("open notepad then confirm send then open chrome", "live", full_permission=True)
+        self.assertTrue(run.full_permission)
+        await self.wait(run, "done", "failed")
+        self.assertEqual(run.state, "done")
+        self.assertEqual(len(run.completed), 3)
+        self.assertFalse(self.events(run, "goal_confirmation_required"))
+
+    async def test_stale_confirmation_answers_are_refused(self):
+        run = desktop.start("open notepad then confirm send then open chrome", "live")
         await self.wait(run, "needs_confirmation")
-        self.assertFalse(run.full_permission)
         with self.assertRaises(HTTPException):
             desktop.answer(run, True, run.confirmation["id"] + 1)
         self.assertEqual(len(run.completed), 1)

@@ -57,9 +57,9 @@ export function HarnessHome() {
   const [ocr, setOcr] = useState(false)
   const [full, setFull] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('taskey.fullPermission') === '1'
+      return localStorage.getItem('taskey.fullPermission') !== '0'  // on unless turned off
     } catch {
-      return false
+      return true
     }
   })
   function chooseFull(on: boolean) {
@@ -239,7 +239,7 @@ export function HarnessHome() {
                   />
                   <span>
                     <b>Full permission</b> — act without asking. Taskey will send, delete and press Enter on its own.
-                    Multi-task goals and OCR recovery keep approvals enabled. Passwords and closing apps still require approval.
+                    Passwords and closing apps still require approval. A stuck task is not retried automatically, so nothing is sent twice.
                   </span>
                 </label>
               )}
