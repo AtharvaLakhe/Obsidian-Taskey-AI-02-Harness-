@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException
 
 from paths import DATA, DESKTOP
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 SITE = "https://taskey-travel.vercel.app"
 router = APIRouter(prefix="/api/update")
 lock = asyncio.Lock()

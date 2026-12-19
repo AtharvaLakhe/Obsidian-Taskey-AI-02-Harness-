@@ -52,6 +52,7 @@ export interface Health {
   status: string
   runtime: Runtime
   olostep: { configured: boolean; credits_used: number; credits_remaining: number }
+  gemini?: { configured: boolean }
   data_mode: DataMode
   providers: ProviderStatus[]
 }

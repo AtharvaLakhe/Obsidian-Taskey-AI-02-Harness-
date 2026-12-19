@@ -67,3 +67,21 @@ async def set_olostep(value: str):
         if not response.is_success:
             raise HTTPException(502, f"Olostep could not validate your key (HTTP {response.status_code}). Try again later.")
     save("OLOSTEP_API_KEY", value)
+
+
+async def set_gemini(value: str):
+    """Gemini plans every desktop and web goal. Checked against Google before saving."""
+    if value:
+        if not value.isascii() or not value.isprintable() or len(value) > 200:
+            raise HTTPException(400, "Paste a valid Gemini API key.")
+        try:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+                response = await client.get("https://generativelanguage.googleapis.com/v1beta/models",
+                                            params={"pageSize": 1}, headers={"x-goog-api-key": value})
+        except httpx.HTTPError:
+            raise HTTPException(503, "Could not reach Google. Check your internet connection and try again.") from None
+        if response.status_code in (400, 401, 403):
+            raise HTTPException(400, "Google rejected the key. Create one at aistudio.google.com/apikey.")
+        if not response.is_success:
+            raise HTTPException(502, f"Google could not validate your key (HTTP {response.status_code}). Try again later.")
+    save("GEMINI_API_KEY", value)

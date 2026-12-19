@@ -139,6 +139,7 @@ function SettingsPopover({ onClose, children }: { children: ReactNode; onClose: 
       <div className="space-y-2.5 text-[12px]">
         <Row label="Runtime" value={health?.runtime.provider_label ?? '—'} />
         <Row label="SDK" value={health?.runtime.sdk_version ? `dsh ${health.runtime.sdk_version}` : '—'} />
+        <Row label="Gemini" value={health?.gemini?.configured ? 'Configured' : 'Not configured — add a key'} />
         <Row label="Olostep" value={health?.olostep.configured ? 'Configured' : 'Not configured'} />
       </div>
 
@@ -210,6 +211,14 @@ function Software({ release, check, message }: { release?: Release; check: () =>
   }
   return (
     <div className="mt-5 space-y-3 text-xs">
+      <KeyForm kind="gemini" />
+      <p className="text-muted">
+        Gemini plans every goal. Get a key at{' '}
+        <a className="text-accent" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+          aistudio.google.com/apikey
+        </a>
+        . Screenshots of what Taskey works on are sent to Google.
+      </p>
       <KeyForm />
       <div className="flex items-center justify-between border-t pt-3">
         Taskey {health?.version}

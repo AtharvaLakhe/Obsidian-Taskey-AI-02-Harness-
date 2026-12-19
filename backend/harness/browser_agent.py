@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from automation.checkout_guard import CheckoutGuard
+from services import credentials
 
 MODEL = os.getenv("TASKEY_BROWSER_MODEL", "gemini-3.5-flash-lite")
 MAX_STEPS = 30
@@ -113,7 +114,7 @@ def executable() -> str | None:
 
 
 def available() -> bool:
-    return bool(executable()) and bool(os.getenv("GEMINI_API_KEY"))
+    return bool(executable()) and bool(credentials.get("GEMINI_API_KEY"))
 
 
 def is_browser_goal(goal: str) -> bool:
@@ -190,7 +191,7 @@ def set_clipboard_image(png: bytes) -> None:
 def gemini(contents: list[dict[str, Any]]) -> dict[str, Any]:
     r = httpx.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent",
-        headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")},
+        headers={"x-goog-api-key": credentials.get("GEMINI_API_KEY")},
         json={"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": contents, "tools": TOOLS,
               "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},
               "generationConfig": {"temperature": 0}},

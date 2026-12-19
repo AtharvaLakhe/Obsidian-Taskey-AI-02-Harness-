@@ -222,17 +222,17 @@ export function HarnessHome() {
                 </button>
               </div>
               {mode === 'live' && (
-                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[14px] text-text">
-                  <input type="checkbox" className="mt-[3px] size-4" checked={ocr}
+                <label className="mx-4 mt-3 flex cursor-pointer items-start gap-2.5 px-3 text-[14px] text-text">
+                  <input type="checkbox" className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]" checked={ocr}
                     onChange={(event) => setOcr(event.target.checked)} />
                   <span><b>OCR.space recovery.</b> If a task gets stuck, send an image of the active window to OCR.space for text recognition.</span>
                 </label>
               )}
               {mode === 'live' && (
-                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[14px] text-text">
+                <label className="mx-4 mt-3 flex cursor-pointer items-start gap-2.5 px-3 text-[14px] text-text">
                   <input
                     type="checkbox"
-                    className="mt-[3px] size-4 accent-[#b4532a]"
+                    className="m-0 mt-[3px] size-4 shrink-0 accent-[#b4532a]"
                     checked={full && !ocr}
                     disabled={ocr}
                     onChange={(e) => chooseFull(e.target.checked)}

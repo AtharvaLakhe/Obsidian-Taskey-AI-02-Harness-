@@ -159,6 +159,7 @@ async def health() -> dict[str, Any]:
             "credits_used": 0,
             "credits_remaining": probe.credits_remaining,
         },
+        "gemini": {"configured": bool(credentials.get("GEMINI_API_KEY"))},
         "data_mode": os.getenv("DATA_MODE", "live"),
         "providers": [
             {"name": "Booking.com", "status": "ready"},
@@ -177,6 +178,13 @@ class Credentials(BaseModel):
 async def set_key(body: Credentials):
     key = body.key.get_secret_value().strip()
     await credentials.set_olostep(key)
+    return {"configured": bool(key)}
+
+
+@api.post("/gemini-key")
+async def set_gemini_key(body: Credentials):
+    key = body.key.get_secret_value().strip()
+    await credentials.set_gemini(key)
     return {"configured": bool(key)}
 
 

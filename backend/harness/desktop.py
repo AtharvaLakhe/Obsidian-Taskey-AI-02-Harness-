@@ -56,11 +56,14 @@ MAX_RUNS = 20
 
 
 def planner() -> str:
-    """Gemini first when a key is set (fast and reads screens well), local qwen otherwise.
-    Read per run, so a key added later takes effect without a restart."""
-    if model := os.getenv("TASKEY_DESKTOP_MODEL"):
-        return model
-    return "gemini:gemini-3.5-flash-lite" if os.getenv("GEMINI_API_KEY") else "ollama:qwen3.5:4b"
+    """Gemini plans every goal. TASKEY_DESKTOP_MODEL overrides it for development only."""
+    return os.getenv("TASKEY_DESKTOP_MODEL") or "gemini:gemini-3.5-flash-lite"
+
+
+def gemini_key() -> str:
+    """From Settings (encrypted on this PC) or a .env file."""
+    from services import credentials
+    return credentials.get("GEMINI_API_KEY")
 
 
 def config_text(model: str) -> str:
@@ -530,6 +533,8 @@ def _launch(run: GoalRun, prompt: str):
         args.append("--no-confirm")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     env.pop(desktop_ocr.KEY_NAME, None)
+    if key := gemini_key():  # a key saved in Settings is not in os.environ
+        env["GEMINI_API_KEY"] = key
     return subprocess.Popen(
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", bufsize=0, env=env, cwd=str(ROOT),
@@ -547,6 +552,8 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
     # the web ("open notepad, then open chrome") stays with freefall, which drives both.
     browser = (browser_agent.is_browser_goal(goal) and browser_agent.available()
                and len(split_goal(goal)) == 1)
+    if planner().startswith("gemini:") and not gemini_key():
+        raise HTTPException(409, "Add your Gemini API key in Settings. Taskey uses Gemini to plan every goal.")
     if not browser and not installed():
         raise HTTPException(503, "freefall is not installed. Run scripts/install_freefall.ps1.")
     with _lock:
@@ -747,8 +754,9 @@ async def harness_status() -> dict[str, Any]:
     reachable = False
     MODEL = planner()
     if MODEL.startswith("gemini:"):
-        reachable = bool(os.getenv("GEMINI_API_KEY"))
-        notes.append("Gemini plans the steps: screenshots of your screen and web pages are sent to Google.")
+        reachable = bool(gemini_key())
+        notes.append("Gemini plans the steps: screenshots of your screen and web pages are sent to Google."
+                     if reachable else "Add your Gemini API key in Settings to run goals.")
     if browser_agent.executable():
         notes.append("Web goals run in your Chrome through browser-harness. If they cannot connect, "
                      "turn on chrome://inspect/#remote-debugging.")

@@ -25,6 +25,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(desktop, "freefall_command", lambda: FAKE))
         self.enterContext(patch.object(desktop, "ensure_config", lambda: None))
         self.enterContext(patch.object(desktop, "_active", None))
+        self.enterContext(patch.object(desktop, "gemini_key", lambda: "test-key"))
         desktop.RUNS.clear()
 
     async def asyncTearDown(self):

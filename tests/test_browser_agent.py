@@ -151,6 +151,43 @@ class AgentLoopTests(unittest.TestCase):
 
 
 class RoutingTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(patch.object(desktop, "gemini_key", lambda: "test-key"))
+
+    async def test_goals_need_a_gemini_key(self):
+        # Gemini is the only planner: without a key, nothing starts and the user is told why.
+        from fastapi import HTTPException
+        self.enterContext(patch.object(desktop, "_active", None))
+        with patch.object(desktop, "gemini_key", lambda: ""), self.assertRaises(HTTPException) as err:
+            desktop.start("open notepad", "dry-run")
+        self.assertEqual(err.exception.status_code, 409)
+        self.assertIn("Gemini API key in Settings", err.exception.detail)
+        self.assertEqual(desktop.planner(), "gemini:gemini-3.5-flash-lite")
+
+    async def test_settings_key_is_checked_with_google_then_saved(self):
+        import httpx
+        from fastapi import HTTPException
+        from services import credentials
+        self.enterContext(patch.dict(credentials._session, {}, clear=True))
+        # Other modules load the repo .env into the environment; start without it.
+        self.enterContext(patch.dict("os.environ"))
+        __import__("os").environ.pop("GEMINI_API_KEY", None)
+
+        def google(status):
+            transport = httpx.MockTransport(lambda req: httpx.Response(status, json={}))
+            real = httpx.AsyncClient
+            return patch.object(credentials.httpx, "AsyncClient",
+                                lambda **kw: real(transport=transport, **kw))
+
+        with google(400), self.assertRaises(HTTPException) as err:
+            await credentials.set_gemini("bad-key")
+        self.assertEqual(err.exception.status_code, 400)
+        self.assertEqual(credentials.get("GEMINI_API_KEY"), "")
+        with google(200):
+            await credentials.set_gemini("good-key")
+        self.assertEqual(credentials.get("GEMINI_API_KEY"), "good-key")
+        self.assertTrue(ba.credentials.get("GEMINI_API_KEY"))
+
     def test_routing(self):
         for goal in ["open chrome search for image of donald trump on chrome copy one of its image from image tab",
                      "find the cheapest flight on ixigo.com from Delhi to Mumbai", "go to https://example.org"]:

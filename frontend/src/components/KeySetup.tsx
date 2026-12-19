@@ -4,8 +4,15 @@ import { api, request } from '../services/api'
 import { useTaskey } from '../stores/useTaskey'
 import { TaskeyWordmark } from './TaskeyMark'
 
-export function KeyForm({ first = false }: { first?: boolean }) {
+const KEYS = {
+  olostep: { label: 'Olostep API key', path: '/key', name: 'Olostep', saved: 'Olostep is connected.' },
+  gemini: { label: 'Gemini API key', path: '/gemini-key', name: 'Gemini', saved: 'Gemini is connected.' },
+}
+
+export function KeyForm({ first = false, kind = 'olostep' }: { first?: boolean; kind?: keyof typeof KEYS }) {
   const health = useTaskey((s) => s.health)
+  const k = KEYS[kind]
+  const configured = kind === 'gemini' ? health?.gemini?.configured : health?.olostep.configured
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -13,10 +20,10 @@ export function KeyForm({ first = false }: { first?: boolean }) {
     setBusy(true)
     setMessage('')
     try {
-      await request('/key', { method: 'POST', body: JSON.stringify({ key }) })
+      await request(k.path, { method: 'POST', body: JSON.stringify({ key }) })
       setValue('')
       useTaskey.getState().setHealth(await api.health())
-      setMessage(key ? 'Olostep is connected.' : 'Saved key forgotten.')
+      setMessage(key ? k.saved : 'Saved key forgotten.')
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Unable to connect to Taskey.')
     } finally {
@@ -32,7 +39,7 @@ export function KeyForm({ first = false }: { first?: boolean }) {
       }}
     >
       <label>
-        Olostep API key
+        {k.label}
         <input
           required
           autoComplete="off"
@@ -52,9 +59,9 @@ export function KeyForm({ first = false }: { first?: boolean }) {
             ? 'Saved on this PC with Windows account encryption. You can forget the key in Settings.'
             : 'Your key is kept for this server session.')}
       </p>
-      {!first && health?.olostep.configured && (
+      {!first && configured && (
         <button type="button" className="text-accent2" disabled={busy} onClick={() => void save('')}>
-          Forget Olostep key
+          Forget {k.name} key
         </button>
       )}
     </form>
