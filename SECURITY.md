@@ -1,12 +1,12 @@
 # Security and privacy
 
-This policy covers the Taskey 1.4.5 Windows desktop client. For a private report, use the repository’s private security reporting option if available, or contact its maintainer directly. Include the version, Windows version, expected result and a minimal reproduction with synthetic data. Redact keys, local URLs with tokens, screenshots, personal details and message content.
+This policy covers the Taskey 1.4.6 Windows desktop client. For a private report, use the repository’s private security reporting option if available, or contact its maintainer directly. Include the version, Windows version, expected result and a minimal reproduction with synthetic data. Redact keys, local URLs with tokens, screenshots, personal details and message content.
 
 ## What leaves the PC
 
 | Feature | Data and destination |
 | --- | --- |
-| Desktop automation | Gemini can receive goals and screenshots, including in dry run. The desktop driver gets the planner key. |
+| Desktop automation | Gemini can receive goals and screenshots. The desktop driver gets the planner key. |
 | Browser control | Gemini receives goals and page observations such as titles and control labels. Websites receive navigation and form input in live mode. |
 | Email | Gemini drafts the message. Gmail receives the recipient, subject and body in a compose URL. Browser history can retain these values. |
 | Optional recovery | OCR.space receives a foreground window image when recovery is enabled for that goal and used. |

@@ -413,9 +413,10 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.task.state, State.CANCELLED)
         self.assertFalse(self.events("checkout_ready"))
 
-    async def open_ui(self):
+    async def open_ui(self, *, restore=True):
         """Serve the built frontend and the real ASGI control routes in memory."""
-        self.enterContext(patch.dict(main.credentials._session, OLOSTEP_API_KEY="fixture"))
+        self.enterContext(patch.dict(main.credentials._session, OLOSTEP_API_KEY="fixture" if restore else "",
+                                     GEMINI_API_KEY=""))
         dist = ROOT / "frontend/dist"
         if not (dist / "index.html").exists():
             self.skipTest("Run npm run build --prefix frontend for UI coverage")
@@ -448,11 +449,45 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     await route.fulfill(status=404)
 
         await page.route("**/*", serve)
-        await page.add_init_script(f"sessionStorage.setItem('taskey.task_id', '{self.task.id}')")
+        if restore:
+            await page.add_init_script(f"sessionStorage.setItem('taskey.task_id', '{self.task.id}')")
         # Exercise the HTTP snapshot fallback without opening a network socket.
         await page.add_init_script("window.WebSocket = class {constructor(){throw Error('offline')}}")
         await page.goto("http://127.0.0.1:5173/")
         return page
+
+    async def test_first_run_skip_and_reload(self):
+        page = await self.open_ui(restore=False)
+        await page.get_by_role("button", name="Skip Gemini").click()
+        await page.get_by_role("button", name="Skip Olostep").click()
+        await page.get_by_role("button", name="Skip tutorial").click()
+        run = page.get_by_role("button", name="Run live", exact=True)
+        await run.wait_for()
+        self.assertEqual(await page.get_by_role("radio").count(), 0)
+        self.assertEqual(await page.locator(".suggest button").count(), 2)
+        await page.get_by_role("button", name="Open Calculator and work out 18% of 2,450").click()
+        self.assertTrue(await run.is_enabled())
+        self.assertFalse(await page.get_by_role("checkbox", name="Full permission for this goal").is_checked())
+        await page.reload()
+        await run.wait_for()
+        self.assertFalse(self.errors)
+
+    async def test_first_run_connects_missing_key(self):
+        async def connect(key):
+            main.credentials._session["GEMINI_API_KEY"] = key
+
+        with patch.object(main.credentials, "set_gemini", side_effect=connect) as save:
+            page = await self.open_ui(restore=False)
+            await page.get_by_label("Gemini API key").fill("fixture")
+            await page.get_by_role("button", name="Connect and continue").click()
+            await page.get_by_label("Olostep API key").wait_for()
+            save.assert_awaited_once_with("fixture")
+            await page.reload()
+            await page.get_by_label("Olostep API key").wait_for()
+            await page.get_by_role("button", name="Skip Olostep").click()
+            await page.get_by_role("button", name="Open Taskey").click()
+            await page.get_by_role("button", name="Run live", exact=True).wait_for()
+            self.assertFalse(self.errors)
 
     async def test_ui_pause_resume_failed_stop_retry_and_reload(self):
         self.task.state = State.RESEARCHING

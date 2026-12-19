@@ -38,7 +38,7 @@ function Test-FrozenTaskey {
 Test-FrozenTaskey
 if ($LocalOnly) {
     $installerDir = Join-Path (Get-Location) '.cache/local-installer'
-    & $compiler /Qp "/DVersion=$version" "/O$installerDir" "/FTaskey-$version-OCR-Recovery-Setup" release/taskey.iss
+    & $compiler /Qp "/DVersion=$version" "/O$installerDir" "/FTaskey-$version-Setup" release/taskey.iss
     return
 }
 

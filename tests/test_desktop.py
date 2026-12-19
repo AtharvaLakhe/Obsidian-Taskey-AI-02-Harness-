@@ -153,16 +153,13 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.result, "email sent")
         self.assertIn("screen did not change", run.error)
 
-    async def test_stuck_milestone_uses_ocr_and_retries_without_replaying_prior_tasks(self):
-        with patch.object(desktop.desktop_ocr, "read_window", return_value="Search box") as ocr:
-            run = desktop.start('open notepad, then fixture stuck, then search for "this then that"', "live", ocr_recovery=True)
-            await self.wait(run, "done", "failed")
+    async def test_stuck_milestone_retries_without_replaying_prior_tasks(self):
+        run = desktop.start('open notepad, then fixture stuck, then search for "this then that"', "live")
+        await self.wait(run, "done", "failed")
         self.assertEqual(run.state, "done")
         self.assertEqual(len(run.completed), 3)
         self.assertEqual(run.milestones[-1], 'search for "this then that"')
         self.assertEqual(run._attempt, 4)
-        ocr.assert_called_once()
-        self.assertEqual(sum("Untrusted screen text" in line for line in run.log), 1)
 
     async def test_clarification_resumes_current_milestone_and_keeps_completed_work(self):
         run = desktop.start("open notepad, then fixture ask, then open chrome", "live")

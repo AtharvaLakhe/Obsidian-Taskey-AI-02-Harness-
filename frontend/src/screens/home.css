@@ -947,33 +947,6 @@ article .heart {
   gap: 10px;
   padding: 10px 12px 12px 16px;
 }
-.goal-bar .mode {
-  display: flex;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--color-bg);
-  border: 1px solid var(--color-line);
-}
-.goal-bar .mode button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 9px;
-  font-size: 14px;
-  font-weight: 620;
-  color: var(--color-muted);
-}
-.goal-bar .mode button[aria-checked='true'] {
-  background: var(--color-surface);
-  color: var(--color-accent);
-  box-shadow: 0 1px 3px #203b3c22;
-}
-.goal-bar .mode .live[aria-checked='true'] {
-  background: #b0431e;
-  color: white;
-}
 .goal-bar .mic {
   margin-left: auto;
   width: 44px;
@@ -995,7 +968,7 @@ article .heart {
 .goal-bar .primary {
   height: 48px;
 }
-.goal-bar .mode + .primary {
+.goal-bar .primary:first-child {
   margin-left: auto;
 }
 .goal-bar .go-live {
