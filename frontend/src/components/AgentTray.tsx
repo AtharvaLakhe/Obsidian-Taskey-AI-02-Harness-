@@ -203,12 +203,14 @@ export function AgentTray() {
   const taskId = useTaskey((s) => s.taskId)
   const paused = useTaskey((s) => s.paused)
   const stopped = useTaskey((s) => s.stopped)
-  const setPaused = useTaskey((s) => s.setPaused)
-  const setStopped = useTaskey((s) => s.setStopped)
+  const state = useTaskey((s) => s.state)
+  const applySnapshot = useTaskey((s) => s.applySnapshot)
+  const [controlError, setControlError] = useState('')
+  const canPause = paused || ['RESEARCHING', 'ANALYZING', 'VERIFYING'].includes(state)
   const hotels = useTaskey((s) => s.hotels)
   const llm = useTaskey((s) => s.llm)
 
-  const anyRunning = agents.some((a) => a.status === 'running')
+  const anyRunning = !stopped && !paused && agents.some((a) => a.status === 'running')
   const now = useNow(anyRunning)
   const liveElapsed = (() => {
     const first = agents.map((a) => a.started_at).filter(Boolean).sort()[0]
@@ -219,26 +221,20 @@ export function AgentTray() {
   const togglePause = async () => {
     if (!taskId) return
     try {
-      if (paused) {
-        await api.resume(taskId)
-        setPaused(false)
-      } else {
-        await api.pause(taskId)
-        setPaused(true)
-      }
+      setControlError('')
+      applySnapshot(await (paused ? api.resume(taskId) : api.pause(taskId)))
     } catch {
-      /* backend offline — do not pretend the state changed */
+      setControlError('Could not change the task state. Check the current stage and try again.')
     }
   }
 
   const stop = async () => {
     if (!taskId) return
     try {
-      await api.stop(taskId)
+      setControlError('')
+      applySnapshot(await api.stop(taskId))
     } catch {
-      /* ignore */
-    } finally {
-      setStopped(true)
+      setControlError('Stop was not confirmed. Automation may still be running. Retry Stop.')
     }
   }
 
@@ -283,6 +279,9 @@ export function AgentTray() {
             </div>
           </div>
 
+          {controlError && !stopped && (
+            <p role="alert" className="px-4 pt-3 text-xs text-error">{controlError}</p>
+          )}
           {/* body */}
           <div className="scroll-quiet flex-1 space-y-4 overflow-y-auto px-4 py-4">
             <div>
@@ -333,7 +332,7 @@ export function AgentTray() {
                 size="sm"
                 variant="quiet"
                 icon={paused ? Play : Pause}
-                disabled={!taskId || stopped}
+                disabled={!taskId || !canPause}
                 onClick={() => void togglePause()}
               >
                 {paused ? 'Resume' : 'Pause'}
@@ -342,7 +341,7 @@ export function AgentTray() {
                 size="sm"
                 variant="danger"
                 icon={Octagon}
-                disabled={!taskId || stopped}
+                disabled={!taskId || stopped || state === 'FAILED' || state === 'CHECKOUT_READY'}
                 onClick={() => void stop()}
                 className="ml-auto"
               >

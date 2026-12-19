@@ -6,6 +6,7 @@ open a redirect URL extracted from a rate. Users review the Google price page.
 import asyncio
 import hashlib
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.parse import parse_qs, quote, urlsplit
@@ -161,14 +162,20 @@ def parse_prices(result, prop: Property, req: Requirements, mode: DataMode) -> H
     )
 
 
-async def search(client: OlostepClient, req: Requirements, mode: DataMode) -> tuple[list[Hotel], str]:
+async def search(client: OlostepClient, req: Requirements, mode: DataMode,
+                 safe_point: Callable[[], Awaitable[None]] | None = None) -> tuple[list[Hotel], str]:
     if req.rooms != 1 or req.currency != "INR":
         return [], "Site comparison requires one room and INR."
     if req.breakfast_required or req.free_cancellation_required:
         return [], "Site comparison skipped because room terms need direct confirmation."
 
     async def fetch(url):
-        return await client.scrape(url, formats=["markdown", "html"], country="IN", timeout=55)
+        if safe_point:
+            await safe_point()
+        result = await client.scrape(url, formats=["markdown", "html"], country="IN", timeout=55)
+        if safe_point:
+            await safe_point()
+        return result
 
     try:
         page = await fetch(search_url(req))

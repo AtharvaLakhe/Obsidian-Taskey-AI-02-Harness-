@@ -10,8 +10,8 @@ const HEADLINE: Partial<Record<WorkflowState, { title: string; sub: string }>> =
   PLANNING: { title: 'Planning the search', sub: 'Choosing providers and deciding what has to be verified.' },
   RESEARCHING: { title: 'Collecting real listings', sub: 'Reading provider pages through the Olostep data layer. Nothing here is invented.' },
   ANALYZING: { title: 'Resolving true cost', sub: 'Normalising fares, mandatory charges, transport and travel time.' },
-  VERIFYING: { title: 'Verifying the shortlist', sub: 'Checking prices, dates and requirements against the listings.' },
-  PAUSED: { title: 'Paused', sub: 'Automation is held. Resume from the agent tray when you are ready.' },
+  VERIFYING: { title: 'Checking the shortlist', sub: 'Reviewing search results against your requirements.' },
+  PAUSED: { title: 'Paused', sub: 'An active read may finish. Resume from the agent tray to continue.' },
   CANCELLED: { title: 'Stopped', sub: 'Automation was hard-stopped. No further requests will be made.' },
   FAILED: { title: 'Run failed', sub: 'The agent tray holds the failure detail for each agent.' },
 }
@@ -75,7 +75,8 @@ export function WorkScreen() {
         <ol className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
           {checkpoints.map((c, i) => {
             const done = c.status === 'done'
-            const current = !done && checkpoints.slice(0, i).every((p) => p.status === 'done')
+            const current = !['CANCELLED', 'FAILED', 'PAUSED'].includes(state) &&
+              !done && checkpoints.slice(0, i).every((p) => p.status === 'done')
             return (
               <li key={c.id} className="flex items-center gap-3">
                 <div

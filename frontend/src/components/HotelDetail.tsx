@@ -77,7 +77,9 @@ export function Provenance({ hotel, className }: { hotel: Hotel; className?: str
       </a>
       {hotel.data_mode === 'recorded' && <Pill tone="warning">Recorded</Pill>}
       {hotel.comparison_only ? <Pill tone="warning">Compare only</Pill> : hotel.verification && (
-        <Pill tone={hotel.verification === 'VERIFIED' ? 'success' : 'warning'}>{hotel.verification}</Pill>
+        <Pill tone={hotel.verification === 'VERIFIED' ? 'success' : 'warning'}>
+          {hotel.verification === 'VERIFIED' ? 'Search checked' : hotel.verification}
+        </Pill>
       )}
     </div>
   )

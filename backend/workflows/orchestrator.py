@@ -16,11 +16,13 @@ import logging
 import os
 import json
 import re
+import math
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from automation.checkout_guard import CheckoutGuard
 from harness.runtime import ToolSpec, runtime
 from providers import booking, google_hotels
 from providers.travel import airport, airports, hotel_city
@@ -36,7 +38,7 @@ from schemas.models import (
 )
 from services import intelligence
 from services.events import bus
-from services.geocode import geocode, geocode_many
+from services.geocode import geocode
 from services import wallet
 from services.olostep import FETCHED_AT_KEY, MissingKeyError, OlostepClient, OlostepError
 
@@ -73,9 +75,9 @@ ALLOWED_STATES: dict[WorkflowState, set[WorkflowState]] = {
     WorkflowState.WAITING_FOR_APPROVAL: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.CANCELLED},
     WorkflowState.PREPARING_CHECKOUT: {WorkflowState.CHECKOUT_READY, WorkflowState.WAITING_FOR_USER, WorkflowState.FAILED, WorkflowState.CANCELLED},
     WorkflowState.WAITING_FOR_USER: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.CHECKOUT_READY, WorkflowState.CANCELLED},
-    WorkflowState.CHECKOUT_READY: {WorkflowState.CANCELLED},
-    WorkflowState.PAUSED: {WorkflowState.RESEARCHING, WorkflowState.ANALYZING, WorkflowState.VERIFYING, WorkflowState.CANCELLED},
-    WorkflowState.FAILED: {WorkflowState.CANCELLED},
+    WorkflowState.CHECKOUT_READY: set(),
+    WorkflowState.PAUSED: {WorkflowState.RESEARCHING, WorkflowState.ANALYZING, WorkflowState.VERIFYING, WorkflowState.CANCELLED, WorkflowState.FAILED},
+    WorkflowState.FAILED: set(),
     WorkflowState.CANCELLED: set(),
 }
 
@@ -129,6 +131,10 @@ INTENT_SYSTEM = (
 )
 
 
+class WorkflowConflict(ValueError):
+    """The requested action is no longer valid for this task."""
+
+
 class Task:
     def __init__(self, task_id: str, request: str) -> None:
         self.id = task_id
@@ -165,15 +171,40 @@ class Task:
         self.olostep = OlostepClient(use_cache=self.data_mode == DataMode.RECORDED)
         self.session = runtime.create_session(task_id)
         self.stopped = False
+        self.worker: asyncio.Task[None] | None = None
+        self.guard: CheckoutGuard | None = None
+        self.paused_from: WorkflowState | None = None
+        self.running = asyncio.Event()
+        self.running.set()
+        self.revision = 0
+
+    def require(self, state: WorkflowState) -> None:
+        if self.stopped or self.state != state:
+            raise WorkflowConflict(f"Expected {state.value}, got {self.state.value}")
+
+    async def safe_point(self) -> None:
+        """Finish any in-flight read, then wait before doing more work."""
+        await asyncio.sleep(0)
+        while self.paused_from is not None and not self.stopped:
+            await self.running.wait()
+        if self.stopped:
+            raise asyncio.CancelledError
+
+    def eligible(self) -> list[Hotel]:
+        excluded = {row["hotel_id"] for row in self.rejected}
+        return [h for h in self.hotels if h.score is not None and h.id not in excluded]
 
     @property
     def elapsed(self) -> float:
         return round(time.perf_counter() - self.started, 1)
 
     def snapshot(self) -> dict[str, Any]:
-        eligible = [h for h in self.hotels if h.score is not None]
+        eligible = self.eligible()
+        excluded = {row["hotel_id"] for row in self.rejected if row["reason"] == "user rejected"}
         return {
             "task_id": self.id,
+            "revision": self.revision,
+            "approved_hotel_id": self.approved_hotel_id,
             "state": self.state.value,
             "data_mode": self.data_mode.value,
             "request": self.request,
@@ -181,7 +212,7 @@ class Task:
             "missing": self.requirements.missing_mandatory(),
             "agents": [a.model_dump(mode="json") for a in self.agents.values()],
             "checkpoints": [c.model_dump(mode="json") for c in self.checkpoints],
-            "hotels": [h.model_dump(mode="json") for h in self.hotels],
+            "hotels": [h.model_dump(mode="json") for h in self.hotels if h.id not in excluded],
             "rejected": self.rejected,
             "near_misses": self.near_misses,
             "recommendations": {
@@ -220,10 +251,11 @@ class Orchestrator:
         if new not in ALLOWED_STATES.get(task.state, set()):
             raise ValueError(f"illegal transition {task.state.value} -> {new.value}")
         old, task.state = task.state, new
+        task.revision += 1
         await bus.emit(
             task.id, "orchestrator", "Taskey Orchestrator", "state_changed",
             f"{old.value} to {new.value}", status="running",
-            data={"from": old.value, "to": new.value},
+            data={"from": old.value, "to": new.value, "revision": task.revision},
         )
 
     async def _agent_start(self, task: Task, agent_id: str, what: str) -> None:
@@ -261,11 +293,11 @@ class Orchestrator:
                                status="completed", data={"checkpoint": c.id, **output})
                 return
 
-    async def _olostep_emit(self, task_id: str, call: Any) -> None:
+    async def _olostep_emit(self, task: Task, call: Any) -> None:
         """Forward every Olostep call to the UI - the Data Layer panel runs on this."""
-        if task_id:
+        if not task.stopped:
             await bus.emit(
-                task_id, "research", "Research Agent", "olostep_call",
+                task.id, "research", "Research Agent", "olostep_call",
                 f"Olostep {call.mode} {'CACHED' if call.cached else f'{call.credits}cr'} "
                 f"{call.http_status or 'ERR'}",
                 status="completed" if call.ok else "failed",
@@ -276,15 +308,18 @@ class Orchestrator:
 
     async def create_task(self, request: str) -> Task:
         task = Task(uuid.uuid4().hex[:10], request)
-        task.olostep.on_call = lambda call: self._olostep_emit(task.id, call)
+        task.olostep.on_call = lambda call: self._olostep_emit(task, call)
         self.tasks[task.id] = task
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_created",
                        "Request received", data={"request": request})
         await self._checkpoint(task, "CP01", request=request)
+        await self._set_state(task, WorkflowState.UNDERSTANDING)
         return task
 
     async def run_understanding(self, task: Task, stay: Requirements | None = None) -> None:
-        await self._set_state(task, WorkflowState.UNDERSTANDING)
+        if task.state == WorkflowState.IDLE:
+            await self._set_state(task, WorkflowState.UNDERSTANDING)
+        task.require(WorkflowState.UNDERSTANDING)
         await self._agent_start(task, "orchestrator", "Understanding your travel requirements")
         try:
             args = stay.model_dump() if stay else await runtime.structured(
@@ -315,6 +350,7 @@ class Orchestrator:
             await self._set_state(task, WorkflowState.FAILED)
             return
 
+        await task.safe_point()
         self._apply_limit(task)
         found = [k for k in ("city", "check_in", "check_out", "guests", "budget_total")
                  if getattr(task.requirements, k, None)]
@@ -374,6 +410,7 @@ class Orchestrator:
                 pass
 
     async def apply_clarification(self, task: Task, values: dict[str, Any]) -> None:
+        task.require(WorkflowState.NEEDS_INFORMATION)
         for field, value in values.items():
             if field in Requirements.model_fields and (value not in (None, "") or field == "min_stars"):
                 setattr(task.requirements, field, value)
@@ -403,13 +440,16 @@ class Orchestrator:
             await self._agent_done(task, "orchestrator", "Execution plan generated")
 
             await self._research(task)
+            await task.safe_point()
             if not task.hotels:
                 task.error = task.error or "No readable stays for these dates. " + task.hotel_coverage
                 await self._set_state(task, WorkflowState.FAILED)
                 return
 
             await self._analyze(task)
+            await task.safe_point()
             await self._verify(task)
+            await task.safe_point()
             task.checkout.update(wallet.hotel_offers(task))
 
             if task.checkout.get("best_offer"):
@@ -421,9 +461,9 @@ class Orchestrator:
                            f"Recommending {best.name}" if best else "No eligible option",
                            status="waiting",
                            data={"hotel_id": best.id if best else None})
-        except asyncio.CancelledError:
-            await self._set_state(task, WorkflowState.CANCELLED)
         except Exception as exc:
+            if task.stopped:
+                return
             task.error = f"{type(exc).__name__}: {exc}"
             await self._agent_fail(task, "orchestrator", task.error)
             if WorkflowState.FAILED in ALLOWED_STATES.get(task.state, set()):
@@ -436,6 +476,7 @@ class Orchestrator:
         await self._agent_start(task, "research", "Searching available hotel providers")
         req = task.requirements
         url = booking.search_url(req)
+        await task.safe_point()
 
         await bus.emit(task.id, "research", "Research Agent", "provider_search_started",
                        f"Searching {booking.PROVIDER} for {req.city}",
@@ -443,6 +484,7 @@ class Orchestrator:
 
         async def direct():
             result = await task.olostep.scrape(url, formats=["markdown", "html"], country="GB")
+            await task.safe_point()
             listings = booking.parse_search_markdown(
                 result.get("markdown_content") or "", req, data_mode=task.data_mode,
                 retrieved_at=datetime.fromisoformat(result[FETCHED_AT_KEY]),
@@ -452,7 +494,7 @@ class Orchestrator:
 
         # A failed page must not suppress valid offers from the other source.
         listings, comparison = await asyncio.gather(
-            direct(), google_hotels.search(task.olostep, req, task.data_mode), return_exceptions=True
+            direct(), google_hotels.search(task.olostep, req, task.data_mode, task.safe_point), return_exceptions=True
         )
         if isinstance(comparison, Exception):
             logging.warning("Google Hotels search failed (%s)", type(comparison).__name__)
@@ -468,6 +510,7 @@ class Orchestrator:
             else:
                 logging.warning("Booking.com search failed (%s)", type(listings).__name__)
             listings = []
+        await task.safe_point()
         task.providers_searched.append(booking.PROVIDER)
         if any(call.target_url.startswith(google_hotels.ORIGIN + "/travel/") for call in task.olostep.calls):
             task.providers_searched.append(google_hotels.PROVIDER)
@@ -512,9 +555,12 @@ class Orchestrator:
         # Geography first - distances feed the financial transport estimate.
         await self._agent_start(task, "geographic", "Calculating travel distances")
         try:
-            if req.attractions and task.data_mode == DataMode.LIVE:
-                task.attraction_coords = await geocode_many(req.attractions, req.city)
-                for name in task.attraction_coords:
+            for name in (req.attractions if task.data_mode == DataMode.LIVE else []):
+                await task.safe_point()
+                coords = await geocode(name, req.city)
+                await task.safe_point()
+                if coords is not None:
+                    task.attraction_coords[name] = coords
                     await bus.emit(task.id, "geographic", "Geographic Intelligence",
                                    "route_calculated", f"Located {name}",
                                    data={"place": name,
@@ -525,7 +571,9 @@ class Orchestrator:
                     info = airports()[0][match[1]]
                     task.attraction_coords["airport"] = (info["lat"], info["lon"])
                 elif task.data_mode == DataMode.LIVE:
+                    await task.safe_point()
                     coords = await geocode("airport", req.city)
+                    await task.safe_point()
                     if coords:
                         task.attraction_coords["airport"] = coords
             # A distance from downtown cannot identify a hotel's bearing.
@@ -538,9 +586,11 @@ class Orchestrator:
                         and "airport" not in h.distance_km and h.base_price
                         and (not req.min_stars or (h.stars or 0) >= req.min_stars)
                         and (not req.budget_total or h.base_price <= req.budget_total)):
+                    await task.safe_point()
                     lookups -= 1
                     if coords := await geocode(h.name, req.city):
                         h.lat, h.lon = coords
+                    await task.safe_point()
                 intelligence.attach_attraction_distances(h, task.attraction_coords)
             task.agents["geographic"].findings.append(
                 f"{len(task.attraction_coords)} destinations geocoded"
@@ -550,9 +600,11 @@ class Orchestrator:
                                    geocoded=len(task.attraction_coords),
                                    route=task.route_order)
         except Exception as exc:
+            await task.safe_point()
             await self._agent_fail(task, "geographic", f"geocoding failed: {exc}")
 
         # Financial
+        await task.safe_point()
         await self._agent_start(task, "financial", "Comparing accommodation prices")
         for h in task.hotels:
             intelligence.compute_finances(h, req)
@@ -575,6 +627,7 @@ class Orchestrator:
                                flagged=flagged)
 
         # Decision
+        await task.safe_point()
         await self._agent_start(task, "decision", "Ranking eligible stays")
         eligible, rejected = intelligence.apply_hard_constraints(task.hotels, req)
         eligible = intelligence.group_rates(eligible, req)
@@ -618,7 +671,11 @@ class Orchestrator:
 
     async def _verify(self, task: Task) -> None:
         await self._set_state(task, WorkflowState.VERIFYING)
-        await self._agent_start(task, "verification", "Validating shortlisted properties")
+        await task.safe_point()
+        await self._check_shortlist(task)
+
+    async def _check_shortlist(self, task: Task) -> None:
+        await self._agent_start(task, "verification", "Checking shortlist against search results")
         shortlist = [h for h in {id(v): v for v in task.recommendations.values() if v}.values()]
         if not shortlist:
             # Not a failure: research and analysis both succeeded, nothing qualified.
@@ -651,7 +708,7 @@ class Orchestrator:
                 checks.append("over stated budget")
             else:
                 h.verification = VerificationResult.VERIFIED
-                checks.append("price, dates, guests and budget consistent with the listing")
+                checks.append("search result has a price within budget, live recheck pending")
 
             await bus.emit(task.id, "verification", "Verification Agent",
                            "verification_completed",
@@ -671,11 +728,11 @@ class Orchestrator:
     # -- preference / approval --------------------------------------------
 
     async def set_optimization(self, task: Task, preset: str) -> None:
+        task.require(WorkflowState.WAITING_FOR_APPROVAL)
         if preset not in intelligence.OPTIMIZATION_PRESETS:
             raise ValueError(f"unknown optimization {preset!r}")
         task.optimization = preset
-        eligible = [h for h in task.hotels if h.effective_total is not None
-                    and not any(r["hotel_id"] == h.id for r in task.rejected)]
+        eligible = task.eligible()
         ranked = intelligence.rank(
             eligible, intelligence.OPTIMIZATION_PRESETS[preset], req=task.requirements
         )
@@ -683,28 +740,88 @@ class Orchestrator:
         task.recommendations = intelligence.pick_three(ranked, task.requirements)
         best = task.recommendations.get("best_overall")
         task.explanation = intelligence.explain(best, ranked) if best else []
+        task.revision += 1
         await bus.emit(task.id, "decision", "Decision Agent", "ranking_completed",
                        f"Re-ranked for {preset.replace('_', ' ')}", status="completed",
                        data={"optimization": preset})
+        await self._check_shortlist(task)
+
+    async def reject(self, task: Task, hotel_id: str | None) -> None:
+        task.require(WorkflowState.WAITING_FOR_APPROVAL)
+        if hotel_id is None:
+            best = task.recommendations.get("best_overall")
+            hotel_id = best.id if best else None
+        hotel = next((h for h in task.eligible() if h.id == hotel_id), None)
+        if not hotel:
+            raise WorkflowConflict("No eligible selection to reject")
+        task.rejected.append({"hotel_id": hotel.id, "name": hotel.name, "reason": "user rejected"})
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_rejected",
+                       f"Rejected {hotel.name}", status="waiting", data={"hotel_id": hotel.id})
+        await self.set_optimization(task, task.optimization)
 
     async def approve(self, task: Task, hotel_id: str) -> None:
-        hotel = next((h for h in task.hotels if h.id == hotel_id), None)
-        if hotel is None:
-            raise ValueError(f"unknown hotel {hotel_id!r}")
-        if task.state != WorkflowState.WAITING_FOR_APPROVAL or hotel.score is None:
-            raise ValueError("Choose an eligible stay before preparing checkout.")
-        if hotel.comparison_only:
-            raise ValueError("Review this comparison rate on Google Hotels. Automated checkout is unavailable.")
+        task.require(WorkflowState.WAITING_FOR_APPROVAL)
+        hotel = next((h for h in task.eligible() if h.id == hotel_id), None)
+        if hotel and hotel.comparison_only:
+            raise WorkflowConflict("Review this comparison rate on Google Hotels. Automated checkout is unavailable.")
+        if (not hotel or not intelligence.apply_hard_constraints([hotel.model_copy()], task.requirements)[0]
+                or (task.requirements.budget_total and (hotel.booking_total or 0) > task.requirements.budget_total)):
+            raise WorkflowConflict("This hotel is not eligible for approval")
+        if (hotel.verification != VerificationResult.VERIFIED
+                or not any(h and h.id == hotel_id for h in task.recommendations.values())
+                or not hotel.base_price or not math.isfinite(hotel.base_price) or hotel.base_price <= 0):
+            raise WorkflowConflict("Choose a verified, priced option from the current shortlist")
         task.approved_hotel_id = hotel_id
+        await self._set_state(task, WorkflowState.PREPARING_CHECKOUT)
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_received",
                        f"Approved {hotel.name}", status="completed",
                        data={"hotel_id": hotel_id})
         await self._checkpoint(task, "CP07", hotel=hotel.name)
-        await self._set_state(task, WorkflowState.PREPARING_CHECKOUT)
 
-    def stop(self, task: Task) -> None:
+    async def pause(self, task: Task) -> None:
+        if task.stopped or WorkflowState.PAUSED not in ALLOWED_STATES[task.state]:
+            raise WorkflowConflict(f"Cannot pause during {task.state.value}")
+        task.paused_from = task.state
+        task.running.clear()
+        await self._set_state(task, WorkflowState.PAUSED)
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_paused",
+                       "Paused. An in-flight read may finish.", status="waiting")
+
+    async def resume(self, task: Task) -> None:
+        task.require(WorkflowState.PAUSED)
+        if task.paused_from is None:
+            raise WorkflowConflict("No saved stage to resume")
+        await self._set_state(task, task.paused_from)
+        task.paused_from = None
+        task.running.set()
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_resumed",
+                       "Resumed automation")
+
+    async def stop(self, task: Task) -> None:
+        if task.stopped:
+            if task.worker and not task.worker.done():
+                await asyncio.gather(task.worker, return_exceptions=True)
+            return
+        if WorkflowState.CANCELLED not in ALLOWED_STATES[task.state]:
+            raise WorkflowConflict("This task has already ended")
         task.stopped = True
         runtime.cancel_task(task.session.id)
+        if task.guard:
+            task.guard.emergency_stop()
+        if task.worker and not task.worker.done():
+            task.worker.cancel()
+        task.running.set()
+        task.paused_from = None
+        for agent in task.agents.values():
+            if agent.status in (AgentStatus.RUNNING, AgentStatus.WAITING):
+                agent.status = AgentStatus.FAILED
+                agent.error = "Stopped by user"
+                agent.completed_at = datetime.now(timezone.utc)
+        await self._set_state(task, WorkflowState.CANCELLED)
+        await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_cancelled",
+                       "Emergency stop engaged", status="failed")
+        if task.worker:
+            await asyncio.gather(task.worker, return_exceptions=True)
 
 
 orchestrator = Orchestrator()

@@ -126,9 +126,9 @@ def render_summary(task: Any) -> str:
 <section><h2>Price breakdown</h2><table>
 {_row("Base price", money(hotel.base_price))}
 {charge_rows}
-{_row("Booking total", money(hotel.booking_total))}
+{_row("Booking total at research time", money(hotel.booking_total))}
 {revalidation}
-<tr class="total"><td>Estimated effective cost</td><td>{money(hotel.effective_total)}</td></tr>
+<tr class="total"><td>Estimated effective cost at research time</td><td>{money(hotel.effective_total)}</td></tr>
 </table>
 <p class="est">Transport figures are straight-line estimates, not quoted fares.</p>
 </section>
@@ -138,7 +138,7 @@ def render_summary(task: Any) -> str:
 <section><h2>Preparation status</h2><table>
 {_row("Research completed", "&#10003;")}
 {_row("Price comparison completed", "&#10003;")}
-{_row("Independent verification", html.escape(hotel.verification.value if hotel.verification else "not run"))}
+{_row("Search result checks", html.escape(hotel.verification.value if hotel.verification else "not run"))}
 {_row("Booking details prepared", "&#10003;" if co else "not run")}
 {_row("Commitment boundary", "stopped" if co.get("boundary_reached") else "&mdash;")}
 {_row("Payment", "<span class='flag'>Pending &mdash; intentionally disabled</span>")}

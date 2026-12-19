@@ -292,8 +292,7 @@ export function ComparisonScreen() {
   const recommendations = useTaskey((s) => s.recommendations)
   const explanation = useTaskey((s) => s.explanation)
   const optimization = useTaskey((s) => s.optimization)
-  const setOptimization = useTaskey((s) => s.setOptimization)
-  const applyRerank = useTaskey((s) => s.applyRerank)
+  const applySnapshot = useTaskey((s) => s.applySnapshot)
   const selectedHotelId = useTaskey((s) => s.selectedHotelId)
   const selectHotel = useTaskey((s) => s.selectHotel)
   const setMapOpen = useTaskey((s) => s.setMapOpen)
@@ -321,8 +320,7 @@ export function ComparisonScreen() {
     setReranking(true)
     try {
       const res = await api.preference(taskId, o)
-      setOptimization(o)
-      applyRerank(res)
+      applySnapshot(res)
     } catch {
       /* keep the previous ranking rather than inventing one */
     } finally {

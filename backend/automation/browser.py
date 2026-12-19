@@ -9,16 +9,17 @@ Chrome session, cookies or logins.
 """
 from __future__ import annotations
 
-import asyncio
+import math
+import re
 from datetime import datetime, timezone
 from paths import CACHE, DESKTOP
 from typing import Any, Awaitable, Callable
+from urllib.parse import parse_qs, urlsplit
 
 from automation.checkout_guard import CheckoutGuard, CheckoutStage, Decision
 from providers import booking
 from schemas.models import Hotel, Requirements
 
-PROFILE_DIR = CACHE / "browser-profile"
 SHOTS_DIR = CACHE / "shots"
 
 # Synthetic traveller - spec section 25 requires synthetic profiles for testing.
@@ -62,7 +63,6 @@ class CheckoutPreparer:
             return self._result(error=f"Playwright unavailable: {exc}")
 
         SHOTS_DIR.mkdir(parents=True, exist_ok=True)
-        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 
         target_url = (
             booking.listing_url(self.hotel.source_url, self.req)
@@ -70,12 +70,16 @@ class CheckoutPreparer:
             else self.hotel.source_url
         )
 
+        if not self._matches_listing(target_url):
+            return self._result(stopped_reason="Unsupported provider, listing or travel dates",
+                                needs_manual=True)
+
         async with async_playwright() as pw:
             # Deliberately NO automation-masking flags (e.g. disabling the
             # AutomationControlled blink feature). Spec section 8 forbids evading
             # anti-automation measures. The browser identifies as what it is.
             context = await pw.chromium.launch_persistent_context(
-                user_data_dir=str(PROFILE_DIR),
+                user_data_dir="",  # temporary, isolated per checkout
                 headless=headless,
                 channel="msedge" if DESKTOP else None,
                 viewport={"width": 1440, "height": 900},
@@ -93,7 +97,7 @@ class CheckoutPreparer:
                 verdict = self.guard.evaluate_navigation(CheckoutStage.LISTING, url=target_url)
                 self._record("navigate:listing", verdict, target_url)
                 if not verdict.allowed:
-                    return self._result(stopped_reason=verdict.reason)
+                    return self._result(stopped_reason=verdict.reason, needs_manual=True)
 
                 await self._load(page, target_url)
                 # Booking.com's JS check redirects to ?chal_t=..., which replaces the
@@ -106,6 +110,9 @@ class CheckoutPreparer:
                                     "Provider dropped the travel dates - reloading with them",
                                     {"url": page.url})
                     await self._load(page, target_url)
+                if not self._matches_listing(page.url):
+                    return self._result(stopped_reason="Listing or trip details changed during navigation",
+                                        needs_manual=True)
                 self.final_url = page.url
                 await self._shot(page, "listing")
 
@@ -126,85 +133,75 @@ class CheckoutPreparer:
                                 f"Opened {self.hotel.name} on {self.hotel.provider}",
                                 {"url": page.url})
 
-                # CP17 - revalidate against what the provider shows right now.
+                # Freezing on ambiguous text is safe, but does not prove readiness.
+                if scan.decision != Decision.STOP_BOUNDARY or not scan.matched:
+                    self.guard.freeze("no commitment control identified")
+                    return self._result(stopped_reason="No commitment control identified",
+                                        needs_manual=True)
+                controls = page.locator("button, a, [role=button], input[type=submit]")
+                labels = await controls.evaluate_all(
+                    "els => els.filter(e => e.getClientRects().length && "
+                    "getComputedStyle(e).visibility === 'visible')"
+                    ".map(e => e.innerText || e.value || e.getAttribute('aria-label') || '')"
+                )
+                if (not self._matches_listing(page.url)
+                        or not self.guard.confirm_visible_control(labels)):
+                    return self._result(stopped_reason="Could not confirm a visible commitment control",
+                                        needs_manual=True)
+                await self.emit("commitment_boundary_detected", scan.reason,
+                                {"matched": scan.matched, "url": page.url,
+                                 "stage": self.guard.stage.value})
                 await self._revalidate_price(body)
-
-                if scan.decision is Decision.STOP_BOUNDARY:
-                    # The listing itself carries a reserve/pay control (Booking.com
-                    # does). Spec section 9: stop at the EARLIER commitment point.
-                    await self._shot(page, "boundary")
-                    await self.emit("commitment_boundary_detected",
-                                    f"Stopped at commitment control: {scan.reason}",
-                                    {"matched": scan.matched, "url": page.url,
-                                     "stage": self.guard.stage.value})
-                    return self._result(stopped_reason=scan.reason)
-
-                verdict = self.guard.evaluate_navigation(CheckoutStage.ROOM_SELECT)
-                self._record("navigate:room_select", verdict)
-                if verdict.decision is Decision.STOP_BOUNDARY:
-                    await self.emit("commitment_boundary_detected", verdict.reason,
-                                    {"url": page.url})
-                    return self._result(stopped_reason=verdict.reason)
-
-                # Nothing committing found and no further permitted step taken: halt
-                # explicitly so the guard state matches what we report.
-                self.guard.freeze("controller halted after last permitted step")
-                await self._shot(page, "prepared")
-                await self.emit("commitment_boundary_detected",
-                                "Halted at the last permitted step before booking",
-                                {"stage": self.guard.stage.value, "url": page.url})
-                return self._result(stopped_reason="halted at last permitted step")
+                await self._shot(page, "boundary")
+                if self.quoted_price is None:
+                    return self._result(stopped_reason="Could not identify a single stay total",
+                                        needs_manual=True)
+                return self._result(stopped_reason=scan.reason)
             except Exception as exc:
                 return self._result(error=f"{type(exc).__name__}: {exc}")
             finally:
                 await context.close()
 
-    async def _revalidate_price(self, text: str) -> None:
-        """Read the prices currently shown and compare with what we recommended.
-
-        A listing page shows several prices (room types, struck-through originals),
-        so a mismatch is reported as 'differs', not asserted as a price change - we
-        cannot tell which room the provider is quoting without selecting one.
-        """
-        import re
-
-        matches = re.findall(r"(?:Rs\.|₹|INR)\s?([\d,]{4,})", text)
-        values = []
-        for m in matches:
-            try:
-                values.append(float(m.replace(",", "")))
-            except ValueError:
-                continue
-        if not values:
-            await self.emit("price_extracted", "Could not read a price on the listing page",
-                            {"found": False})
-            return
-
-        expected = self.hotel.base_price
-        # Stay totals only - nightly figures and add-ons are far below a 5-night total.
-        stay_values = [v for v in values if not expected or v >= expected * 0.5]
-        if not stay_values:
-            stay_values = values
-        self.quoted_price = (
-            min(stay_values, key=lambda v: abs(v - expected)) if expected else max(stay_values)
+    def _matches_listing(self, url: str) -> bool:
+        """Only the supported provider's dated, original listing can be reviewed."""
+        source, actual = urlsplit(self.hotel.source_url), urlsplit(url)
+        query = parse_qs(actual.query)
+        required = {
+            "checkin": self.req.check_in, "checkout": self.req.check_out,
+            "group_adults": self.req.guests, "no_rooms": self.req.rooms,
+            "selected_currency": self.req.currency,
+        }
+        return (
+            self.hotel.provider == booking.PROVIDER
+            and actual.scheme == source.scheme == "https"
+            and actual.netloc == source.netloc == "www.booking.com"
+            and actual.path == source.path and actual.path.startswith("/hotel/")
+            and all(value and query.get(key) == [str(value)] for key, value in required.items())
         )
-        if expected and any(abs(v - expected) <= 1 for v in stay_values):
-            self.quoted_price = expected
-            await self.emit("price_extracted",
-                            f"Price confirmed on provider page: {expected:,.0f}",
-                            {"current": expected, "changed": False})
-        elif expected:
-            self.price_changed = True
-            await self.emit("price_extracted",
-                            f"Provider page shows {self.quoted_price:,.0f}; search showed "
-                            f"{expected:,.0f}. May be a different room or a price change - "
-                            f"your confirmation is needed",
-                            {"expected": expected, "current": self.quoted_price,
-                             "changed": True})
-        else:
-            await self.emit("price_extracted",
-                            f"Provider page price: {self.quoted_price:,.0f}",
-                            {"current": self.quoted_price, "changed": False})
+
+    async def _revalidate_price(self, text: str) -> None:
+        """Never choose the closest number from a page of unrelated rates."""
+        if self.hotel.currency != "INR" or not self.hotel.base_price:
+            return
+        # Require a labelled total. Nightly rates, crossed-out prices and unrelated
+        # amounts must not establish the quote. Multiple totals need human review.
+        amounts = re.findall(
+            r"(?im)^\s*(?:total(?: price| for (?:the )?stay)?|stay total|price for (\d+) nights?)"
+            r"\s*:?\s*(?:Rs\.|₹|INR)\s*(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\s*$", text
+        )
+        if len(amounts) != 1:
+            return
+        nights, amount = amounts[0]
+        if nights and int(nights) != self.req.nights:
+            return
+        quote = float(amount.replace(",", ""))
+        if not math.isfinite(quote) or quote <= 0:
+            return
+        self.quoted_price = quote
+        self.price_changed = self.quoted_price != self.hotel.base_price
+        await self.emit("price_extracted", f"Provider stay total: INR {self.quoted_price:,.2f}",
+                        {"expected": self.hotel.base_price, "current": self.quoted_price,
+                         "changed": self.price_changed})
 
     @staticmethod
     async def _load(page: Any, url: str) -> None:
