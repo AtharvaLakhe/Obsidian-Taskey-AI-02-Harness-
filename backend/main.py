@@ -25,6 +25,8 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse  # noqa: E402
 from pydantic import BaseModel, Field, SecretStr
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from services.local_session import ADDRESS, LocalSession
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from providers.travel import Search, search, places
@@ -76,7 +78,9 @@ async def lifespan(app: FastAPI):
         runtime.shutdown_runtime()
 
 
-app = FastAPI(title="Taskey", version=updates.VERSION, lifespan=lifespan)
+session = LocalSession()
+app = FastAPI(title="Taskey", version=updates.VERSION, lifespan=lifespan,
+              openapi_url=None if DESKTOP else "/openapi.json")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[] if DESKTOP else ["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -89,6 +93,10 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 
 def valid_origin(request):
     origin = request.headers.get("origin")
+    if DESKTOP:
+        return ("http://" + request.headers.get("host", "") == ADDRESS
+                and request.headers.get("sec-fetch-site") in (None, "same-origin", "none")
+                and (origin == ADDRESS or (origin is None and getattr(request, "method", "") in {"GET", "HEAD"})))
     if origin is None:
         return True
     return origin == "http://" + request.headers.get("host", "") or (
@@ -98,14 +106,35 @@ def valid_origin(request):
 
 @app.middleware("http")
 async def protect_local_app(request: Request, call_next):
-    if not valid_origin(request) or (DESKTOP and request.headers.get("sec-fetch-site") == "cross-site"):
-        return JSONResponse({"detail": "Local requests only"}, status_code=403)
-    response = await call_next(request)
-    if request.url.path == "/api/health":
+    path = request.url.path
+    if not valid_origin(request):
+        response = JSONResponse({"detail": "Local requests only"}, status_code=403)
+    elif DESKTOP and path == "/api/session" and request.method == "POST":
+        response = session.exchange(request)
+    elif DESKTOP and path == "/api/instance" and request.method == "GET":
+        response = JSONResponse({"desktop": True})
+    elif DESKTOP and path.startswith("/api/") and not session.accepts(request):
+        response = JSONResponse({"detail": "Reopen Taskey to start a private session."}, status_code=403)
+    else:
+        response = await call_next(request)
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if DESKTOP:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; "
+            "form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+            "connect-src 'self' " + ADDRESS.replace("http:", "ws:")
+        )
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # Pydantic includes the rejected value and context by default, even for secrets.
+    return JSONResponse({"detail": "Check the submitted fields and try again."}, status_code=422)
 
 
 app.include_router(profile.router)
@@ -379,7 +408,7 @@ app.include_router(desktop.router)
 
 @app.websocket("/ws/{task_id}")
 async def websocket_endpoint(websocket: WebSocket, task_id: str) -> None:
-    if not valid_origin(websocket):
+    if not valid_origin(websocket) or (DESKTOP and not session.accepts(websocket)):
         await websocket.close()
         return
     await websocket.accept()

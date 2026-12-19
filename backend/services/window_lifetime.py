@@ -1,7 +1,7 @@
 """Desktop lifetime is independent of search streams and health polling."""
 from threading import Lock
 
-TITLE = "Taskey · Travel planner for Windows"
+TITLE = "Taskey · Desktop agent for Windows"
 
 
 class WindowLifetime:
