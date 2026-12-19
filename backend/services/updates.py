@@ -28,20 +28,32 @@ def newer(version):
 
 
 def verify(document):
+    if (not isinstance(document, dict) or set(document) != {"version", "size", "sha256", "signature"}
+            or not isinstance(document["version"], str)
+            or not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", document["version"])
+            or type(document["size"]) is not int or not 0 < document["size"] < 250_000_000
+            or not isinstance(document["sha256"], str) or not re.fullmatch("[0-9a-f]{64}", document["sha256"])
+            or not isinstance(document["signature"], str) or len(document["signature"]) != 88):
+        raise ValueError("Invalid release")
     key = Ed25519PublicKey.from_public_bytes(Path(__file__).with_name("update.pub").read_bytes())
     payload = {k: document[k] for k in ("version", "size", "sha256")}
     key.verify(base64.b64decode(document["signature"], validate=True),
                json.dumps(payload, sort_keys=True).encode())
-    if not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", payload["version"]) or not 0 < payload["size"] < 250_000_000:
-        raise ValueError("Invalid release")
     return payload
 
 
 async def latest():
     try:
         async with httpx.AsyncClient(timeout=12) as client:
-            response = await client.get(SITE + "/latest.json", headers={"Cache-Control": "no-cache"})
-            return verify(response.raise_for_status().json())
+            async with client.stream("GET", SITE + "/latest.json",
+                                     headers={"Cache-Control": "no-cache", "Accept-Encoding": "identity"}) as response:
+                response.raise_for_status()
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(data) + len(chunk) > 4096:
+                        raise ValueError("Release metadata is too large")
+                    data.extend(chunk)
+                return verify(json.loads(data))
     except (httpx.HTTPError, InvalidSignature, KeyError, ValueError, TypeError, OSError):
         raise HTTPException(502, "Could not verify the latest release.")
 
@@ -54,16 +66,23 @@ async def check():
 
 async def download(client, release, path):
     digest = hashlib.sha256()
-    async with client.stream("GET", f"{SITE}/Taskey-{release['version']}-Setup.exe") as response:
-        response.raise_for_status()
-        with path.open("xb") as file:
-            async for chunk in response.aiter_bytes():
-                if file.tell() + len(chunk) > release["size"]:
-                    raise ValueError("Oversized installer")
-                digest.update(chunk)
-                file.write(chunk)
-    if path.stat().st_size != release["size"] or digest.hexdigest() != release["sha256"]:
-        raise ValueError("Corrupt download")
+    partial = path.with_suffix(".part")
+    file = partial.open("xb")
+    try:
+        with file:
+            async with client.stream("GET", f"{SITE}/Taskey-{release['version']}-Setup.exe",
+                                     headers={"Accept-Encoding": "identity"}) as response:
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes():
+                    if file.tell() + len(chunk) > release["size"]:
+                        raise ValueError("Oversized installer")
+                    digest.update(chunk)
+                    file.write(chunk)
+        if partial.stat().st_size != release["size"] or digest.hexdigest() != release["sha256"]:
+            raise ValueError("Corrupt download")
+        partial.rename(path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 @router.post("/{version}")

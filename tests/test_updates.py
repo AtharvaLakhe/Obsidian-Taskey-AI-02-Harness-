@@ -21,11 +21,18 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
     def test_signature(self):
         release = Path(__file__).resolve().parents[1] / "release/public/latest.json"
         if not release.exists():
-            self.skipTest("Build a release to test the pinned signature")
+            release = Path(__file__).parent / "fixtures" / "release-1.4.4.json"
         doc = json.loads(release.read_text())
-        self.assertEqual(updates.verify(doc)["version"], updates.VERSION)
+        self.assertEqual(updates.verify(doc)["version"], "1.4.4" if release.name.startswith("release-") else updates.VERSION)
         with self.assertRaises(InvalidSignature):
             updates.verify(doc | {"size": doc["size"] + 1})
+
+    def test_manifest_shape_before_signature_check(self):
+        valid = json.loads((Path(__file__).parent / "fixtures" / "release-1.4.4.json").read_text())
+        for fields in ({"size": True}, {"version": "next"}, {"sha256": "unknown"},
+                       {"sha256": 123}, {"extra": "field"}, {"signature": None}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                updates.verify(valid | fields)
 
     async def test_download_integrity(self):
         manifest = dict(version="2.0.0", size=4, sha256=hashlib.sha256(b"good").hexdigest())
@@ -40,6 +47,8 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         with self.assertRaises(ValueError):
                             await updates.download(client, manifest, path)
+                        self.assertFalse(path.exists())
+                        self.assertFalse(path.with_suffix('.part').exists())
 
     async def test_upgrade_requires_newer_release_and_valid_download(self):
         from unittest.mock import AsyncMock, patch

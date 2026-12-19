@@ -95,6 +95,16 @@ class DocumentTests(unittest.TestCase):
         self.assertIn("Jaipur - Amber Fort", text)
         self.assertIn("Udaipur | 2 nights", text)
 
+    def test_expansion_and_page_limits(self):
+        with patch("services.documents.MAX_DOCX_EXPANDED", 32, create=True):
+            with self.assertRaises(DocumentError) as error:
+                extract_text("trip.docx", make_docx(["Jaipur"]))
+            self.assertEqual(error.exception.status, 413)
+        with patch("services.documents.MAX_PDF_PAGES", 0, create=True):
+            with self.assertRaises(DocumentError) as error:
+                extract_text("trip.pdf", make_pdf(["Jaipur"]))
+            self.assertEqual(error.exception.status, 413)
+
     def test_rejections(self):
         for name, data, status in [("a.exe", b"MZ", 415), ("a.txt", b"x" * (2 * 1024 * 1024 + 1), 413),
                                    ("a.txt", b"", 400), ("a.pdf", b"not a pdf", 400),

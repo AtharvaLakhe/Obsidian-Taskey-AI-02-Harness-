@@ -38,6 +38,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(main, "session", main.LocalSession()):
             self.assertEqual((await self.client.get("/api/goals")).status_code, 403)
 
+    async def test_large_and_streamed_inputs(self):
+        async def chunks():
+            for _ in range(5):
+                yield b"x" * (256 * 1024)
+        with patch.object(main, "DESKTOP", False):
+            for data in (b"x" * (1024 * 1024 + 1), chunks()):
+                response = await self.client.post("/api/key", content=data, headers={"Content-Type": "application/json"})
+                self.assertEqual(response.status_code, 413)
+
     async def test_no_input_echo(self):
         with patch.object(main, "DESKTOP", False):
             response = await self.client.post("/api/key", json={"key": {"nested": "sensitive-string"}})

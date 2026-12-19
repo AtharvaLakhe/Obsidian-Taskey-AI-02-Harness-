@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import io
 import re
+import zipfile
 from pathlib import PurePath
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_CHARS = 20_000
+MAX_PDF_PAGES = 100
+MAX_DOCX_ENTRIES = 512
+MAX_DOCX_EXPANDED = 16 * 1024 * 1024
 KINDS = {".txt": "txt", ".md": "md", ".markdown": "md", ".pdf": "pdf", ".docx": "docx"}
 
 
@@ -29,21 +33,45 @@ def _pdf(data: bytes) -> str:
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted:
         try:
-            reader.decrypt("")
+            if not reader.decrypt(""):
+                raise ValueError
         except Exception:
             raise DocumentError("This PDF is password protected. Export it without a password.") from None
-    return "\n".join((page.extract_text() or "") for page in reader.pages)
+    if len(reader.pages) > MAX_PDF_PAGES:
+        raise DocumentError("Upload a PDF of up to 100 pages.", 413)
+    parts, remaining = [], MAX_CHARS
+    for page in reader.pages:
+        part = (page.extract_text() or "")[:remaining]
+        parts.append(part)
+        remaining -= len(part) + 1
+        if remaining <= 0:
+            break
+    return "\n".join(parts)
 
 
 def _docx(data: bytes) -> str:
     import docx
 
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if (len(entries) > MAX_DOCX_ENTRIES or sum(e.file_size for e in entries) > MAX_DOCX_EXPANDED
+                or any(e.flag_bits & 1 for e in entries)):
+            raise DocumentError("Upload a smaller, unencrypted Word document.", 413)
     doc = docx.Document(io.BytesIO(data))
-    lines = [p.text for p in doc.paragraphs]
-    for table in doc.tables:
-        for row in table.rows:
-            lines.append(" | ".join(cell.text.strip() for cell in row.cells))
-    return "\n".join(lines)
+    def lines():
+        for paragraph in doc.paragraphs:
+            yield paragraph.text
+        for table in doc.tables:
+            for row in table.rows:
+                yield " | ".join(cell.text.strip() for cell in row.cells)
+
+    result = io.StringIO()
+    for line in lines():
+        result.write(line[:MAX_CHARS - result.tell()])
+        if result.tell() >= MAX_CHARS:
+            break
+        result.write("\n")
+    return result.getvalue()
 
 
 def _plain(data: bytes) -> str:
