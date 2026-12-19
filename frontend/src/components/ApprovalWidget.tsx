@@ -15,7 +15,7 @@ import { useTaskey } from '../stores/useTaskey'
 import { api } from '../services/api'
 import { cx, money, plural } from '../lib/format'
 import { Button, Pill, SectionLabel } from './ui'
-import { Provenance, confirmedTotal, splitCharges } from './HotelDetail'
+import { Provenance, confirmedTotal, extraTransport, unconfirmedTotal } from './HotelDetail'
 import type { Hotel, Requirements } from '../types/contract'
 
 type CheckResult = { label: string; ok: boolean | null; detail: string }
@@ -59,12 +59,12 @@ function constraints(hotel: Hotel, req: Requirements): CheckResult[] {
     ok: missing.length === 0,
     detail: missing.length === 0 ? 'every charge confirmed' : `${missing.length} item(s) undisclosed`,
   })
-  const { unconfirmedSum } = splitCharges(hotel.charges)
-  if (unconfirmedSum > 0 || hotel.transport_estimate != null) {
+  const estimated = unconfirmedTotal(hotel)
+  if (estimated > 0) {
     out.push({
       label: 'Estimates included',
       ok: null,
-      detail: `${money(unconfirmedSum + (hotel.transport_estimate ?? 0), cur)} is estimated, not quoted`,
+      detail: `${money(estimated, cur)} is estimated, not quoted`,
     })
   }
   return out
@@ -257,17 +257,17 @@ export function ApprovalWidget() {
 
                 <div className="space-y-1.5 rounded-xl border border-line bg-bg/40 px-3 py-2.5">
                   <Money label="Accommodation (confirmed)" value={money(confirmedTotal(hotel), cur)} />
-                  {hotel.transport_estimate != null && (
+                  {extraTransport(hotel) != null && (
                     <Money
                       label="Transport (estimated)"
-                      value={money(hotel.transport_estimate, cur)}
+                      value={money(extraTransport(hotel), cur)}
                       tone="warn"
                     />
                   )}
-                  {splitCharges(hotel.charges).unconfirmedSum > 0 && (
+                  {unconfirmedTotal(hotel) - (extraTransport(hotel) ?? 0) > 0 && (
                     <Money
                       label="Charges not confirmed"
-                      value={money(splitCharges(hotel.charges).unconfirmedSum, cur)}
+                      value={money(unconfirmedTotal(hotel) - (extraTransport(hotel) ?? 0), cur)}
                       tone="warn"
                     />
                   )}

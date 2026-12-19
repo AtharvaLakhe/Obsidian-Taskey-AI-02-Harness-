@@ -16,6 +16,8 @@ import {
   Rating,
   confirmedTotal,
   splitCharges,
+  extraTransport,
+  unconfirmedTotal,
 } from '../components/HotelDetail'
 import { useTaskey } from '../stores/useTaskey'
 import { api } from '../services/api'
@@ -33,7 +35,7 @@ function HeroCard({
   picked: boolean
   onSelect: () => void
 }) {
-  const { unconfirmedSum } = splitCharges(hotel.charges)
+  const estimated = unconfirmedTotal(hotel)
   return (
     <motion.button
       layout
@@ -90,9 +92,9 @@ function HeroCard({
             {money(confirmedTotal(hotel), hotel.currency)}
           </div>
           <div className="text-[10px] text-muted/55">confirmed by the listing</div>
-          {(unconfirmedSum > 0 || hotel.transport_estimate != null) && (
+          {estimated > 0 && (
             <div className="mt-1 text-[10px] text-warning/80">
-              + {money(unconfirmedSum + (hotel.transport_estimate ?? 0), hotel.currency)} estimated
+              + {money(estimated, hotel.currency)} estimated
             </div>
           )}
         </div>
@@ -105,7 +107,7 @@ function HeroCard({
 
 function Row({ hotel, picked, onSelect }: { hotel: Hotel; picked: boolean; onSelect: () => void }) {
   const [open, setOpen] = useState(false)
-  const { unconfirmedSum } = splitCharges(hotel.charges)
+  const estimated = unconfirmedTotal(hotel)
   const missing = hotel.missing_financials ?? []
 
   return (
@@ -136,9 +138,9 @@ function Row({ hotel, picked, onSelect }: { hotel: Hotel; picked: boolean; onSel
           <div className="tabnum text-[14px] font-medium tracking-tight text-text">
             {money(confirmedTotal(hotel), hotel.currency)}
           </div>
-          {(unconfirmedSum > 0 || hotel.transport_estimate != null) && (
+          {estimated > 0 && (
             <div className="tabnum text-[10px] text-warning/75">
-              +{money(unconfirmedSum + (hotel.transport_estimate ?? 0), hotel.currency)} est.
+              +{money(estimated, hotel.currency)} est.
             </div>
           )}
         </div>
@@ -204,7 +206,10 @@ function CompareTable({ hotels, pickedId }: { hotels: Hotel[]; pickedId: string 
     {
       label: 'Transport estimate',
       tone: 'warn',
-      get: (h) => (h.transport_estimate != null ? money(h.transport_estimate, h.currency) : '—'),
+      get: (h) => {
+        const t = extraTransport(h)
+        return t != null ? money(t, h.currency) : '—'
+      },
     },
     { label: 'Effective total', get: (h) => money(h.effective_total, h.currency) },
     { label: 'Rating', get: (h) => (h.rating != null ? h.rating.toFixed(2) : '—') },

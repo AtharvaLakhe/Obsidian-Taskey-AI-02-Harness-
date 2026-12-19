@@ -5,7 +5,7 @@ const ROUTE = 'M 120 300 C 240 150, 420 120, 560 196 S 760 300, 840 212'
 const EASE = [0.3, 0, 0, 1] as const
 
 /**
- * 2.8s travel-themed cold open:
+ * 3s travel-themed cold open:
  * point → aircraft tracing a great-circle route → route crosses a meridian globe
  * → route resolves into the Taskey mark → mark hands off to the command interface.
  * Skippable with any key or a click.
@@ -25,7 +25,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
     const skip = () => finish()
     window.addEventListener('keydown', skip)
     window.addEventListener('pointerdown', skip)
-    const t = window.setTimeout(finish, reduce ? 300 : 2800)
+    const t = window.setTimeout(finish, reduce ? 300 : 3150)
     return () => {
       window.removeEventListener('keydown', skip)
       window.removeEventListener('pointerdown', skip)
@@ -169,7 +169,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
             className="absolute inset-0 flex flex-col items-center justify-center"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 1.95, duration: 0.5, ease: EASE }}
+            transition={{ delay: 1.7, duration: 0.45, ease: EASE }}
           >
             <motion.svg
               width="68"
@@ -178,7 +178,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
               fill="none"
               initial={{ scale: 0.55, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{ delay: 1.95, duration: 0.7, ease: EASE }}
+              transition={{ delay: 1.7, duration: 0.6, ease: EASE }}
             >
               <circle cx="24" cy="24" r="17" stroke="#F8FAFC" strokeOpacity="0.3" strokeWidth="1.1" />
               <ellipse cx="24" cy="24" rx="7.4" ry="17" stroke="#F8FAFC" strokeOpacity="0.2" strokeWidth="1.1" />
@@ -190,7 +190,7 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}
                 animate={{ pathLength: 1 }}
-                transition={{ delay: 2.0, duration: 0.55, ease: EASE }}
+                transition={{ delay: 1.75, duration: 0.5, ease: EASE }}
               />
               <motion.circle
                 cx="38"
@@ -199,31 +199,62 @@ export function StartupAnimation({ onDone }: { onDone: () => void }) {
                 fill="#5EEAD4"
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
-                transition={{ delay: 2.45, duration: 0.3, ease: EASE }}
+                transition={{ delay: 2.1, duration: 0.28, ease: EASE }}
                 style={{ transformOrigin: '38px 15px' }}
               />
             </motion.svg>
 
-            <div className="mt-7 flex overflow-hidden">
-              {'TASKEY'.split('').map((c, i) => (
-                <motion.span
-                  key={i}
-                  className="text-[30px] font-semibold tracking-[0.46em] text-text"
-                  initial={{ y: 26, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 2.12 + i * 0.055, duration: 0.5, ease: EASE }}
-                >
-                  {c}
-                </motion.span>
-              ))}
+            {/* co-brand lockup: Taskey primary, Olostep in the secondary accent */}
+            <div className="mt-7 flex items-center gap-5">
+              <div className="flex overflow-hidden pl-[0.46em]">
+                {'TASKEY'.split('').map((c, i) => (
+                  <motion.span
+                    key={i}
+                    className="text-[30px] font-semibold tracking-[0.46em] text-text"
+                    initial={{ y: 26, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    transition={{ delay: 1.8 + i * 0.045, duration: 0.46, ease: EASE }}
+                  >
+                    {c}
+                  </motion.span>
+                ))}
+              </div>
+
+              <motion.span
+                className="text-[15px] font-light text-muted/45"
+                initial={{ opacity: 0, scale: 0.5 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: 1.98, duration: 0.3, ease: EASE }}
+              >
+                &times;
+              </motion.span>
+
+              <div className="flex overflow-hidden pl-[0.4em]">
+                {'OLOSTEP'.split('').map((c, i) => (
+                  <motion.span
+                    key={i}
+                    className="text-[19px] font-medium tracking-[0.4em] text-accent2"
+                    initial={{ y: 18, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    transition={{ delay: 2.04 + i * 0.035, duration: 0.4, ease: EASE }}
+                  >
+                    {c}
+                  </motion.span>
+                ))}
+              </div>
             </div>
+
             <motion.div
-              className="mt-3 text-[10px] font-medium uppercase tracking-[0.34em] text-muted/70"
+              className="mt-3.5 flex items-center gap-3"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 2.45, duration: 0.45 }}
+              transition={{ delay: 2.28, duration: 0.38 }}
             >
-              Travel Intelligence
+              <span className="h-px w-8 bg-gradient-to-r from-transparent to-white/15" />
+              <span className="text-[10px] font-medium uppercase tracking-[0.34em] text-muted/70">
+                Travel Intelligence
+              </span>
+              <span className="h-px w-8 bg-gradient-to-l from-transparent to-white/15" />
             </motion.div>
           </motion.div>
 

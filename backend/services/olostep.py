@@ -32,6 +32,31 @@ COST_PARSER = 2
 COST_LLM_EXTRACT = 10
 CREDIT_ALLOWANCE = 5000
 
+# Credits this app has spent, persisted so the footer meter survives restarts. It is
+# our own count of successful calls, not Olostep's account balance - probes run
+# outside the app are not in it.
+USAGE_FILE = CACHE_DIR.parent / "olostep_usage.json"
+
+# Key under which every cached result records when Olostep actually fetched it, so
+# recorded mode can show the original retrieval time (spec section 22).
+FETCHED_AT_KEY = "_taskey_fetched_at"
+
+
+def _load_usage() -> int:
+    try:
+        return int(json.loads(USAGE_FILE.read_text(encoding="utf-8")).get("credits_used", 0))
+    except (OSError, ValueError):
+        return 0
+
+
+def _add_usage(credits: int) -> None:
+    USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    USAGE_FILE.write_text(json.dumps({"credits_used": _load_usage() + credits}), encoding="utf-8")
+
+
+def app_credits_used() -> int:
+    return _load_usage()
+
 
 class OlostepError(RuntimeError):
     pass
@@ -46,8 +71,11 @@ class OlostepClient:
         self,
         api_key: str | None = None,
         on_call: Callable[[OlostepCall], Awaitable[None]] | None = None,
-        use_cache: bool = True,
+        use_cache: bool = False,
     ) -> None:
+        """`use_cache=True` serves stored results instead of calling Olostep. Only
+        recorded mode may do that. Live mode always fetches, and every successful
+        fetch is still written to disk so it can be replayed as recorded data later."""
         self.api_key = (api_key if api_key is not None else os.getenv("OLOSTEP_API_KEY", "")).strip()
         self.on_call = on_call
         self.use_cache = use_cache
@@ -61,7 +89,7 @@ class OlostepClient:
 
     @property
     def credits_remaining(self) -> int:
-        return max(CREDIT_ALLOWANCE - self.credits_used, 0)
+        return max(CREDIT_ALLOWANCE - app_credits_used(), 0)
 
     def _cache_path(self, payload: dict[str, Any]) -> Path:
         key = hashlib.sha256(
@@ -73,6 +101,7 @@ class OlostepClient:
         self.calls.append(call)
         if call.ok and not call.cached:
             self.credits_used += call.credits
+            _add_usage(call.credits)
         if self.on_call:
             await self.on_call(call)
 
@@ -86,8 +115,14 @@ class OlostepClient:
         country: str | None = None,
         wait_before_scraping: int | None = None,
         timeout: float = 120.0,
+        row_counter: Callable[[dict[str, Any]], int] | None = None,
     ) -> dict[str, Any]:
-        """One Olostep scrape. Returns the raw `result` object from the API."""
+        """One Olostep scrape. Returns the raw `result` object from the API, plus
+        FETCHED_AT_KEY holding when Olostep actually fetched it.
+
+        `row_counter` lets the caller report how many records it parsed out of the
+        page - a markdown fetch has no JSON rows, so without it the tray shows 0."""
+        count = row_counter or _count_rows
         payload: dict[str, Any] = {"url_to_scrape": url, "formats": formats or ["markdown"]}
         if llm_extract_schema is not None:
             payload["llm_extract"] = {"schema": llm_extract_schema}
@@ -120,9 +155,26 @@ class OlostepClient:
             call.http_status = 200
             call.credits = 0
             data = json.loads(cache_file.read_text(encoding="utf-8"))
-            call.rows_extracted = _count_rows(data)
+            if FETCHED_AT_KEY not in data:
+                # Older cache files predate the timestamp; the file's mtime is when it
+                # was written, which is when Olostep returned it.
+                data[FETCHED_AT_KEY] = datetime.fromtimestamp(
+                    cache_file.stat().st_mtime, tz=timezone.utc
+                ).isoformat()
+            call.rows_extracted = count(data)
             await self._emit(call)
             return data
+
+        if self.use_cache:
+            # Recorded mode with nothing recorded for this search. Fetching live here
+            # would put fresh data behind a RECORDED label - refuse instead.
+            call.ok = False
+            call.error = "no recorded data for this search"
+            await self._emit(call)
+            raise OlostepError(
+                "Recorded mode has no saved Olostep result for this search. "
+                "Run it once in live mode first."
+            )
 
         if not self.configured:
             call.ok = False
@@ -149,10 +201,11 @@ class OlostepClient:
             resp.raise_for_status()
             body = resp.json()
             result = body.get("result", body)
+            result[FETCHED_AT_KEY] = datetime.now(timezone.utc).isoformat()
             call.ok = True
-            call.rows_extracted = _count_rows(result)
-            if self.use_cache:
-                cache_file.write_text(json.dumps(result, default=str), encoding="utf-8")
+            call.rows_extracted = count(result)
+            # Always record, so this real fetch can be replayed in recorded mode.
+            cache_file.write_text(json.dumps(result, default=str), encoding="utf-8")
             await self._emit(call)
             return result
         except httpx.HTTPStatusError as exc:

@@ -22,6 +22,25 @@ export function confirmedTotal(h: Hotel) {
   return (h.base_price ?? 0) + splitCharges(h.charges).confirmedSum
 }
 
+/**
+ * Some providers surface the transport estimate both as a charge row and as
+ * `transport_estimate`. Count it once — showing it twice would overstate the
+ * unconfirmed figure, which is its own kind of dishonesty.
+ */
+export function extraTransport(h: Hotel): number | null {
+  const t = h.transport_estimate
+  if (t == null) return null
+  const duplicated = (h.charges ?? []).some(
+    (c) => /transport|travel|commut/i.test(c.label) && Math.round(c.amount) === Math.round(t),
+  )
+  return duplicated ? null : t
+}
+
+/** Everything on the listing that is not a confirmed, quoted number. */
+export function unconfirmedTotal(h: Hotel) {
+  return splitCharges(h.charges).unconfirmedSum + (extraTransport(h) ?? 0)
+}
+
 export function Rating({ hotel }: { hotel: Hotel }) {
   if (hotel.rating == null) return <span className="text-[11px] text-muted/50">No rating published</span>
   return (
@@ -90,6 +109,7 @@ export function MissingFinancials({ hotel }: { hotel: Hotel }) {
 export function ChargeBreakdown({ hotel }: { hotel: Hotel }) {
   const { confirmed, unconfirmed, confirmedSum, unconfirmedSum } = splitCharges(hotel.charges)
   const cur = hotel.currency
+  const transport = extraTransport(hotel)
 
   return (
     <div className="space-y-3">
@@ -109,7 +129,7 @@ export function ChargeBreakdown({ hotel }: { hotel: Hotel }) {
         </dl>
       </div>
 
-      {(unconfirmed.length > 0 || hotel.transport_estimate != null) && (
+      {(unconfirmed.length > 0 || transport != null) && (
         <div className="rounded-xl border border-warning/25 bg-warning/[0.06] px-3 py-2.5">
           <SectionLabel className="mb-2 !text-warning/80">Not confirmed — shown separately</SectionLabel>
           <dl className="space-y-1.5">
@@ -125,21 +145,21 @@ export function ChargeBreakdown({ hotel }: { hotel: Hotel }) {
                 </dd>
               </div>
             ))}
-            {hotel.transport_estimate != null && (
+            {transport != null && (
               <div className="flex items-start justify-between gap-3">
                 <dt className="text-[11.5px] text-warning/90">Local transport</dt>
                 <dd className="flex shrink-0 items-center gap-2">
                   <Pill tone="warning">Estimated</Pill>
                   <span className="tabnum text-[12px] text-warning">
-                    {money(hotel.transport_estimate, cur)}
+                    {money(transport, cur)}
                   </span>
                 </dd>
               </div>
             )}
-            {unconfirmedSum > 0 && (
+            {unconfirmedSum + (transport ?? 0) > 0 && (
               <div className="mt-1.5 border-t border-warning/20 pt-1.5 text-[10px] text-warning/60">
-                {money(unconfirmedSum, cur)} of the figures above is estimated or conditional and is not
-                part of the confirmed total.
+                {money(unconfirmedSum + (transport ?? 0), cur)} of the figures above is estimated or
+                conditional and is not part of the confirmed total.
               </div>
             )}
           </dl>

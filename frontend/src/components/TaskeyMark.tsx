@@ -41,12 +41,21 @@ export function TaskeyMark({
   )
 }
 
-/** Compact wordmark used in the header. */
+/**
+ * Compact co-brand wordmark used in the header. Taskey stays dominant; the
+ * Olostep half drops away below `sm` so it never crowds the header controls.
+ */
 export function TaskeyWordmark({ className }: { className?: string }) {
   return (
     <span className={cx('flex items-center gap-2.5', className)}>
       <TaskeyMark size={22} className="text-text" />
-      <span className="text-[15px] font-semibold tracking-[0.3em] text-text">TASKEY</span>
+      <span className="pl-[0.3em] text-[15px] font-semibold tracking-[0.3em] text-text">TASKEY</span>
+      <span className="hidden items-center gap-2.5 sm:flex">
+        <span className="text-[11px] font-light text-muted/40">&times;</span>
+        <span className="pl-[0.26em] text-[11.5px] font-medium tracking-[0.26em] text-accent2/85">
+          OLOSTEP
+        </span>
+      </span>
     </span>
   )
 }
