@@ -30,6 +30,20 @@ out("cmd 1.1  press win")
 out(f"  {prefix}: key_down(cmd=0x5b) key_up(cmd=0x5b)")
 out("  gate: allow risk=0.00 (local, 0 ms) | total=10 ms")
 
+if "pipelined" in goal:
+    # Replays the first real live run: the model wrote both lines before the first
+    # ran, so cmd 1.3 is printed BEFORE cmd 1.2's confirmation and posted/gate lines.
+    out('cmd 1.2  type "Hello\\n"')
+    out('cmd 1.3  done "Task completed"')
+    if live and not ask('type "Hello\\n"', "the focused element is unknown"):
+        out('  DENIED type "Hello\\n": declined by user')
+    else:
+        out(f"  {prefix}: unicode('Hello') key_down(return) key_up(return)")
+        out("  gate: confirm risk=0.00 (local, 0 ms) [the focused element is unknown] | total=12 ms")
+    out("  gate: allow | total=13 ms")
+    out("result: done after 1 turn(s), 3 command(s): Task completed")
+    sys.exit(0)
+
 if "confirm" in goal or "hang" in goal:
     out('cmd 1.2  type "hi\\n"')
     if live and not ask('type "hi\\n"', "multiline text presses Return"):

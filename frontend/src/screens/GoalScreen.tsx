@@ -223,6 +223,12 @@ function ConfirmCard({ goal, now }: { goal: Goal; now: number }) {
             {c.action}
           </code>
           <p className="mt-2 text-[14.5px] text-text/85">Why it asks: {c.reason}</p>
+          {c.target_unknown && (
+            <p className="mt-3 rounded-xl border border-error/40 bg-error/10 px-3.5 py-2.5 text-[14px] font-semibold text-error">
+              Taskey can&rsquo;t tell which window or field this goes into. Look at your screen
+              before approving: it may land in something of yours, such as a restored note.
+            </p>
+          )}
         </div>
         <div className="text-right">
           <div className="tabnum text-[34px] leading-none font-semibold text-warning">{left}s</div>

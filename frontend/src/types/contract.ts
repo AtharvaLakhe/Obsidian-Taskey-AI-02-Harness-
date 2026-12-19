@@ -494,6 +494,9 @@ export interface GoalConfirmation {
   id: number | string
   action: string
   reason: string
+  step_id?: string | null
+  /** freefall cannot tell which window or field this lands in. */
+  target_unknown?: boolean
   asked_at?: string | null
   expires_in_s?: number | null
 }

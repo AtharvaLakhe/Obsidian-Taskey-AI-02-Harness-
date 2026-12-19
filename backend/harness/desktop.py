@@ -90,6 +90,7 @@ class GoalRun:
     state: str = "starting"
     turns: int = 0
     steps: list[Step] = field(default_factory=list)
+    pending: list[Step] = field(default_factory=list)
     confirmation: dict[str, Any] | None = None
     result: str | None = None
     result_status: str | None = None
@@ -148,24 +149,33 @@ def _handle_line(run: GoalRun, raw: str) -> None:
         run.turns = int(m[1])
         return
     if m := CMD.match(line):
-        run.steps.append(Step(id=m[1], command=m[2]))
+        step = Step(id=m[1], command=m[2])
+        run.steps.append(step)
+        # freefall prints a cmd line as soon as the model writes it, but its
+        # posted/gate lines only when it runs - often after later cmd lines. Results
+        # therefore belong to the OLDEST unfinished command, never the newest.
+        run.pending.append(step)
         if run.state == "starting":
             run.state = "running"
         return
-    step = run.steps[-1] if run.steps else None
+    step = run.pending[0] if run.pending else None
     if step and POSTED.match(line):
         step.posted = line.lstrip().startswith("posted")
         return
     if step and (m := GATE.match(line)):
         step.gate = m[1]
         step.gate_reason = (m[2] or "").strip()
+        run.pending.pop(0)
         _emit(run, "goal_step", f"{step.id} {step.command}", step=step.__dict__)
         return
     if m := NOT_RUN.match(line):
-        if step:
-            step.outcome = m[1].lower()
-            step.note = m[3]
-            _emit(run, "goal_step", f"{m[1].title()}: {step.command}", step=step.__dict__)
+        # These lines name the command, so match it rather than assume the order.
+        named = next((s for s in run.pending if s.command == m[2]), step)
+        if named:
+            named.outcome = m[1].lower()
+            named.note = m[3]
+            run.pending.remove(named)
+            _emit(run, "goal_step", f"{m[1].title()}: {named.command}", step=named.__dict__)
         return
     if m := STOPPED.match(line):
         run.error = m[1]
@@ -196,8 +206,13 @@ def _reader(run: GoalRun) -> None:
             continue
         if buffer.endswith("[y/N] ") and (m := CONFIRM.search(buffer)):
             run._confirm_seq += 1
+            reason = m[2].strip()
             run.confirmation = {
-                "id": run._confirm_seq, "action": m[1].strip(), "reason": m[2].strip(),
+                "id": run._confirm_seq, "action": m[1].strip(), "reason": reason,
+                "step_id": run.pending[0].id if run.pending else None,
+                # The first live run typed into the user's own restored note because
+                # the target was unknown. Make that impossible to miss in the UI.
+                "target_unknown": "unknown" in reason.lower(),
                 "asked_at": _now(), "expires_in_s": CONFIRM_TIMEOUT_S,
             }
             run.state = "needs_confirmation"

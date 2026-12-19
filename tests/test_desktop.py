@@ -71,6 +71,32 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.events(run, "goal_confirmation_required")), 1)
         self.assertTrue(self.events(run, "goal_confirmation_answered")[0].data["approved"])
 
+    async def test_results_follow_execution_order_not_print_order(self):
+        # Regression for the first live run: the typing step was reported as not sent
+        # (and `done` as sent) because results went to the newest cmd line.
+        run = desktop.start("pipelined", "live")
+        await self.wait(run, "needs_confirmation")
+        self.assertEqual(run.confirmation["step_id"], "1.2")
+        self.assertTrue(run.confirmation["target_unknown"])
+        desktop.answer(run, True)
+        await self.wait(run, "done", "failed")
+        steps = {s.id: s for s in run.steps}
+        self.assertTrue(steps["1.2"].posted, "the typed text was sent and must say so")
+        self.assertEqual(steps["1.2"].gate, "confirm")
+        self.assertFalse(steps["1.3"].posted, "'done' posts nothing")
+        self.assertEqual(steps["1.3"].gate, "allow")
+        self.assertEqual(run.pending, [])
+
+    async def test_pipelined_denial_marks_the_right_step(self):
+        run = desktop.start("pipelined", "live")
+        await self.wait(run, "needs_confirmation")
+        desktop.answer(run, False)
+        await self.wait(run, "done", "failed")
+        steps = {s.id: s for s in run.steps}
+        self.assertEqual(steps["1.2"].outcome, "denied")
+        self.assertFalse(steps["1.2"].posted)
+        self.assertEqual(steps["1.3"].outcome, "")
+
     async def test_denied_confirmation_sends_nothing(self):
         run = desktop.start("confirm send", "live")
         await self.wait(run, "needs_confirmation")
