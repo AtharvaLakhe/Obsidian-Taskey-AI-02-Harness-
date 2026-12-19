@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 from harness import agentic, browser_agent, email_skill
 from paths import CACHE, DESKTOP, ROOT
 from services import desktop_ocr
+from services.credentials import child_env
 from services.window_lifetime import TITLE
 from services.events import bus
 
@@ -263,13 +264,17 @@ def _begin(run: GoalRun) -> None:
         n = len(run.milestones)
         what = f"{n} task{'s' if n != 1 else ''} in order for the freefall desktop agent"
     _stage(run, "understand", "done", what)
-    episodes = agentic.recall(run.goal) if run.mode == "live" else []
+    try:
+        episodes = agentic.recall(run.goal) if run.mode == "live" else []
+    except OSError:
+        episodes = []
+        _stage(run, "recall", "failed", "Saved memory is unreadable. Continuing without it.")
     run.lessons = agentic.lessons(episodes)
     if episodes:
         good = sum(e.get("outcome") == "achieved" for e in episodes)
         _stage(run, "recall", "done", f"{len(episodes)} similar past goal{'s' if len(episodes) != 1 else ''} "
                                       f"({good} achieved) given to the planner as notes")
-    else:
+    elif run.stages["recall"]["status"] != "failed":
         _stage(run, "recall", "done", "No similar past goal in memory yet" if run.mode == "live"
                else "Dry run: memory is not used")
     _stage(run, "plan", "active", "Gemini is planning the first move", component=run.model or None)
@@ -570,7 +575,7 @@ def _close_loop(run: GoalRun) -> None:
         _stage(run, "evaluate", "failed", "Stopped by you" if outcome == "stopped" else
                "Goal not achieved: " + (run.error or "unknown")[:160])
         _stage(run, "reflect", "done", "Stopped runs teach nothing" if outcome == "stopped" else
-               "The reason is kept so the next similar goal is planned with it in mind")
+               "Similar goals will receive the outcome without the original text")
     if run.mode != "live" or outcome == "stopped":
         _stage(run, "remember", "skipped", "Dry runs are not remembered" if run.mode != "live"
                else "Stopped runs are not remembered")
@@ -579,7 +584,7 @@ def _close_loop(run: GoalRun) -> None:
         seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run.started_at)).total_seconds()
         agentic.remember(run.goal, run.engine, outcome, "" if outcome == "achieved" else run.error or "",
                          len(run.steps), seconds)
-        _stage(run, "remember", "done", "Episode saved to local memory: "
+        _stage(run, "remember", "done", "Saved in local memory: "
                + ("success documented" if outcome == "achieved" else "failure and its reason kept"))
     except OSError:
         _stage(run, "remember", "failed", "Could not write the memory file")
@@ -607,7 +612,7 @@ def freefall_version() -> str | None:
     if _version is None:
         try:
             out = subprocess.run([*freefall_command(), "--version"], capture_output=True, text=True,
-                                 timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                 timeout=20, env=child_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if m := re.search(r"(\d+\.\d+\.\d+)", out.stdout + out.stderr):
                 _version = m[1]
         except (OSError, subprocess.SubprocessError):
@@ -629,7 +634,7 @@ def ensure_app_notes() -> None:
         return
     for app, note in APP_NOTES.items():
         subprocess.run([*freefall_command(), "notes", "add", app, note], capture_output=True,
-                       timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                       timeout=30, env=child_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     marker.write_text("1", encoding="utf-8")
 
 
@@ -664,9 +669,8 @@ def _launch(run: GoalRun, prompt: str):
         args += ["--live", "--yes-live"]
     if run.full_permission:
         args.append("--no-confirm")
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
-    env.pop(desktop_ocr.KEY_NAME, None)
-    if key := gemini_key():  # a key saved in Settings is not in os.environ
+    env = {**child_env(), "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    if planner().startswith("gemini:") and (key := gemini_key()):  # a key saved in Settings is not in os.environ
         env["GEMINI_API_KEY"] = key
     return subprocess.Popen(
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

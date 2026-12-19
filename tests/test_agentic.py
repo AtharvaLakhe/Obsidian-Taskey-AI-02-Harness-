@@ -30,7 +30,9 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual([e["goal"] for e in found], ["open notepad and type a shopping list"])
         self.assertEqual(agentic.recall("book a flight to goa"), [])
         notes = agentic.lessons(agentic.recall("play jazz on spotify"))
-        self.assertIn("did not finish (failed): Spotify was not signed in", notes)
+        self.assertIn("failed", notes)
+        self.assertNotIn("Spotify was not signed in", notes)
+        self.assertNotIn("play jazz", notes)
         self.assertIn("for reference only", notes)
 
     def test_memory_is_capped(self):
@@ -39,11 +41,26 @@ class MemoryTests(unittest.TestCase):
                 agentic.remember(f"goal {i}", "desktop", "achieved", "", 1, 1)
         self.assertEqual([e["goal"] for e in agentic._episodes()], ["goal 2", "goal 3", "goal 4"])
 
-    def test_a_corrupt_line_is_skipped(self):
-        agentic.remember("open notepad", "desktop", "achieved", "", 1, 1)
-        with agentic.MEMORY_FILE.open("a", encoding="utf-8") as f:
-            f.write("{not json\n")
-        self.assertEqual(len(agentic._episodes()), 1)
+    @unittest.skipUnless(sys.platform == "win32", "Windows account protection")
+    def test_legacy_memory_migrates_and_preserves_unreadable_data(self):
+        path = agentic.MEMORY_FILE
+        path.write_text('{"goal":"open notepad","outcome":"achieved","engine":"desktop"}\n{bad\n')
+        self.assertEqual(len(agentic.recall("open notepad")), 1)
+        self.assertNotIn(b"open notepad", path.read_bytes())
+        agentic.remember("private test marker", "desktop", "failed", "details", 1, 1)
+        self.assertNotIn(b"private test marker", path.read_bytes())
+        self.assertEqual(len(agentic._episodes()), 2)
+        damaged = path.read_bytes()[:-9]
+        path.write_bytes(damaged)
+        with self.assertRaises(OSError):
+            agentic.remember("other", "desktop", "achieved", "", 1, 1)
+        self.assertEqual(path.read_bytes(), damaged)
+
+    def test_no_plaintext_fallback(self):
+        with patch("services.credentials.WINDOWS", False):
+            agentic.remember("private", "desktop", "achieved", "", 1, 1)
+            self.assertEqual(len(agentic.recall("private")), 1)
+            self.assertFalse(agentic.MEMORY_FILE.exists())
 
 
 class LoopTests(unittest.IsolatedAsyncioTestCase):

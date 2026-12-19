@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from dotenv import load_dotenv  # noqa: E402
+from services import credentials  # noqa: E402
 
-from paths import CACHE, DATA, DESKTOP
+from paths import CACHE, DESKTOP
 
-load_dotenv(DATA / ".env")
+credentials.load_settings()
 
 import uvicorn  # noqa: E402
 from fastapi import APIRouter, FastAPI, HTTPException, WebSocket  # noqa: E402
@@ -30,7 +30,7 @@ from services.local_session import ADDRESS, LocalSession
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from providers.travel import Search, search, places
-from services import updates, credentials, profile  # noqa: E402
+from services import updates, profile  # noqa: E402
 
 from automation import checkout  # noqa: E402
 from harness.runtime import runtime  # noqa: E402

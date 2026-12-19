@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from services import credentials
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -87,7 +88,7 @@ class AgentRuntime:
 
         try:
             self._harness = DeepSeekHarness(
-                api_key=os.getenv("LOCAL_API_KEY", "ollama"),
+                api_key=credentials.get("LOCAL_API_KEY") or "ollama",
                 base_url=self.base_url,
                 # Local models occasionally emit tool calls inside content; DSH's
                 # salvage path recovers them instead of dropping the turn.
