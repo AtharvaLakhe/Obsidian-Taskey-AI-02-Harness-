@@ -447,6 +447,8 @@ def _reader(run: GoalRun, prompt: str) -> None:
             if expired.is_set():
                 run.result_status = "timeout"
                 run.error = "The driver stopped responding."
+            if run.engine == "email" and (run._declined or code != 0 or run.result_status not in SUCCESS):
+                run.schedule_approved = False
             if run._declined:
                 run.result_status = "declined"
                 run.error = "The action was declined or its approval expired."
@@ -694,6 +696,15 @@ def _start_reader(run: GoalRun, prompt: str) -> None:
     threading.Thread(target=_reader, args=(run, prompt), daemon=True, name=f"freefall-{run.goal_id}").start()
 
 
+def _trim_history() -> None:
+    """Keep scheduled emails reachable so the user can still cancel them."""
+    for key, old in list(RUNS.items()):
+        if len(RUNS) <= MAX_RUNS:
+            break
+        if old is not _active and not any(item["state"] == "scheduled" for item in old.scheduled):
+            del RUNS[key]
+
+
 def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: bool = False) -> GoalRun:
     global _active, _loop
     # Only a single web task goes to the browser agent. A goal that mixes desktop apps and
@@ -731,11 +742,7 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
                           ocr_recovery=ocr_recovery and mode == "live")
         RUNS[run.goal_id] = run
         _active = run
-        while len(RUNS) > MAX_RUNS:
-            old = RUNS.pop(next(iter(RUNS)))
-            old.cancel_requested.set()
-            for timer in old.timers:
-                timer.cancel()
+        _trim_history()
     _loop = asyncio.get_running_loop()
     _begin(run)
     _show_taskey(run, False)
@@ -846,6 +853,7 @@ def _send_again(origin: GoalRun, plan: Any, entry: dict[str, Any]) -> None:
                 RUNS[run.goal_id] = run
                 _active = run
                 entry.update(state="started", goal_id=run.goal_id)
+                _trim_history()
                 break
         if origin.cancel_requested.wait(15):
             return
@@ -980,6 +988,7 @@ async def continue_goal(goal_id: str, body: Clarification) -> dict[str, Any]:
         run.activity = None
         run.state = "running"
         if body.completed:
+            run.schedule_approved = False
             run.completed.append("Completed by you: " + run.milestones[len(run.completed)])
         if len(run.completed) == len(run.milestones):
             run.result = "\n".join(run.completed)

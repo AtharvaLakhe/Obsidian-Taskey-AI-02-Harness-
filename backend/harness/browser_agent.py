@@ -88,7 +88,9 @@ SNAPSHOT_JS = r"""(() => {
     const tag = e.tagName.toLowerCase();
     if (tag === 'img' && (r.width < 40 || r.height < 40)) continue;
     const kind = e.getAttribute('role') || (tag === 'input' ? 'input:' + (e.type || 'text') : tag);
-    const name = (e.getAttribute('aria-label') || e.alt || e.placeholder || e.title || (e.isContentEditable || e.matches('input,textarea,select') ? '' : e.innerText) || '')
+    const name = (e.getAttribute('aria-label') || e.alt || e.placeholder || e.title ||
+      (e.matches('input[type=submit],input[type=button],input[type=reset]') ? e.value : '') ||
+      (e.isContentEditable || e.matches('input,textarea,select') ? '' : e.innerText) || '')
       .replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!name && !/input|textarea|img|combobox|searchbox/.test(kind)) continue;
     e.setAttribute('data-tk', ++n);
@@ -99,14 +101,23 @@ SNAPSHOT_JS = r"""(() => {
 })()"""
 
 RECT_JS = r"""((id) => {
-  const e = document.querySelector(`[data-tk="${id}"]`); if (!e) return null;
-  e.scrollIntoView({block: 'center', inline: 'center'});
+  const e = id === 0 ? document.activeElement : document.querySelector(`[data-tk="${id}"]`); if (!e) return null;
+  if (id) e.scrollIntoView({block: 'center', inline: 'center'});
   const r = e.getBoundingClientRect();
   const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-  if (!hit || !e.contains(hit)) return null;
-  return JSON.stringify({origin: location.origin, x: r.x, y: r.y, w: r.width, h: r.height, tag: e.tagName.toLowerCase(),
+  if (id && (!hit || !e.contains(hit))) return null;
+  // Keep identity in a WeakMap so replacing a node with a clone changes its identity.
+  const targets = window.__taskeyTargets ??= new WeakMap();
+  if (!targets.has(e)) targets.set(e, Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
+  const identity = targets.get(e);
+  const destination = e.href || (e.hasAttribute('formaction') && e.formAction) || e.form?.action || '';
+  const editable = !e.disabled && !e.readOnly && (e.isContentEditable || e.matches('textarea') ||
+    (e.matches('input') && ['text','search','email','number','url','tel'].includes(e.type)));
+  return JSON.stringify({identity, destination, editable, origin: location.origin, x: r.x, y: r.y, w: r.width, h: r.height, tag: e.tagName.toLowerCase(),
     type: (e.type || '').toLowerCase(), auto: (e.autocomplete || '').toLowerCase(),
-    name: (e.getAttribute('aria-label') || e.alt || e.placeholder || e.title || (e.isContentEditable || e.matches('input,textarea,select') ? '' : e.innerText) || '').trim().slice(0, 80),
+    name: (e.getAttribute('aria-label') || e.alt || e.placeholder || e.title ||
+      (e.matches('input[type=submit],input[type=button],input[type=reset]') ? e.value : '') ||
+      (e.isContentEditable || e.matches('input,textarea,select') ? '' : e.innerText) || '').trim().slice(0, 80),
     search: e.type === 'search' || e.getAttribute('role') === 'searchbox' || /search/i.test(e.name || e.getAttribute('aria-label') || '')});
 })"""
 
@@ -332,7 +343,9 @@ def act(browser: Browser, run: Any, step: Any, name: str, args: dict[str, Any], 
             if args.get("key") not in ("Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft",
                                       "ArrowRight", "PageUp", "PageDown", "Home", "End"):
                 return refuse("unsupported browser key")
-            r = {}
+            r = browser.rect(0) if args["key"] == "Enter" else {}
+            if r is None or r.get("tag") in ("body", "html", "iframe"):
+                return refuse("no focused control")
         elif name in ("click", "type", "copy_image"):
             tk = args.get("id")
             if type(tk) is not int or not 1 <= tk <= 150:
@@ -340,24 +353,26 @@ def act(browser: Browser, run: Any, step: Any, name: str, args: dict[str, Any], 
             r = browser.rect(tk)
             if not r:
                 return refuse("element no longer on the page")
-            if r.get("origin"):
-                web_url(r["origin"])
-            if r.get("type") in ("password", "file") or any(
-                    tag in ("current-password", "new-password", "one-time-code") or tag.startswith("cc-")
-                    for tag in r.get("auto", "").split()):
-                return refuse("credentials, payment and file fields are for the user")
-            if name == "type" and (not isinstance(args.get("text"), str) or len(args["text"]) > 4000
-                                   or type(args.get("submit", False)) is not bool):
-                return refuse("invalid typing request")
         else:
             return refuse("unsupported browser action")
+        if name == "type" and not r.get("editable"):
+            return refuse("select an editable field")
+        if r.get("origin"):
+            web_url(r["origin"])
+        if r.get("type") in ("password", "file") or any(
+                tag in ("current-password", "new-password", "one-time-code") or tag.startswith("cc-")
+                for tag in r.get("auto", "").split()):
+            return refuse("credentials, payment and file fields are for the user")
+        if name == "type" and (not isinstance(args.get("text"), str) or len(args["text"]) > 4000
+                               or type(args.get("submit", False)) is not bool):
+            return refuse("invalid typing request")
         label = r.get("name", "")
         step.command = describe(name, args, label)
         if name == "copy_image" and r["tag"] != "img":
             step.gate, step.outcome, step.note = "deny", "refused", "not an image"
             return "not performed: copy_image needs an img element"
 
-        risky = ((name == "click" and (RISKY.search(label) or CheckoutGuard._text_commitment_hits(label)))
+        risky = ((name == "click" and (r.get("type") == "submit" or RISKY.search(label) or CheckoutGuard._text_commitment_hits(label)))
                  or (name == "type" and args.get("submit") and not r.get("search"))
                  or (name == "press" and args.get("key") == "Enter"))
         step.gate = "confirm" if risky else "allow"
@@ -369,7 +384,7 @@ def act(browser: Browser, run: Any, step: Any, name: str, args: dict[str, Any], 
             if not ask(step, step.command, step.gate_reason):
                 step.outcome, step.note = "denied", "declined by user"
                 return "not performed: the user declined"
-            if name in ("click", "type") and browser.rect(args["id"]) != r:
+            if browser.rect(0 if name == "press" else args["id"]) != r:
                 return refuse("the target changed during approval")
         if run.state == "stopped":
             return refuse("stopped")

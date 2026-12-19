@@ -162,6 +162,27 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(self.timers[0].fn, *self.timers[0].args)
         self.assertEqual(len(self.opened), 1)
 
+    async def test_manual_completion_after_driver_denial_cannot_authorize_repeats(self):
+        with patch.object(email_skill, "plan", lambda goal: PLAN):
+            run = desktop.start(GOAL, "live")
+            await self.wait(run, "needs_confirmation")
+            desktop.answer(run, True, run.confirmation["id"])
+            await self.wait(run, "needs_confirmation")
+            desktop.answer(run, False, run.confirmation["id"])
+            await self.wait(run, "needs_input")
+            await desktop.continue_goal(run.goal_id, desktop.Clarification(completed=True))
+        self.assertEqual(self.timers, [])
+
+    async def test_history_preserves_pending_repeats(self):
+        prior = desktop.GoalRun(goal_id="previous", goal=GOAL, mode="live", state="done",
+                                scheduled=[{"state": "scheduled"}])
+        desktop.RUNS["previous"] = prior
+        with patch.object(desktop, "MAX_RUNS", 1), patch.object(email_skill, "plan", lambda goal: PLAN):
+            run = desktop.start(GOAL, "dry-run")
+            await self.wait(run, "done", "failed")
+        self.assertIn("previous", desktop.RUNS)
+        self.assertFalse(prior.cancel_requested.is_set())
+
     async def test_denial_does_not_open_or_schedule(self):
         with patch.object(email_skill, "plan", lambda goal: PLAN):
             run = desktop.start(GOAL, "live")

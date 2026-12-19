@@ -44,7 +44,7 @@ class MemoryTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows account protection")
     def test_legacy_memory_migrates_and_preserves_unreadable_data(self):
         path = agentic.MEMORY_FILE
-        path.write_text('{"goal":"open notepad","outcome":"achieved","engine":"desktop"}\n{bad\n')
+        path.write_text('{"goal":"open notepad","outcome":"achieved","engine":"desktop"}\n')
         self.assertEqual(len(agentic.recall("open notepad")), 1)
         self.assertNotIn(b"open notepad", path.read_bytes())
         agentic.remember("private test marker", "desktop", "failed", "details", 1, 1)
@@ -55,6 +55,14 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(OSError):
             agentic.remember("other", "desktop", "achieved", "", 1, 1)
         self.assertEqual(path.read_bytes(), damaged)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows account protection")
+    def test_invalid_legacy_lines_do_not_trigger_rewrite(self):
+        raw = b'{"goal":"open notepad","outcome":"achieved","engine":"desktop"}\n{bad\n'
+        agentic.MEMORY_FILE.write_bytes(raw)
+        with self.assertRaises(OSError):
+            agentic.remember("other", "desktop", "achieved", "", 1, 1)
+        self.assertEqual(agentic.MEMORY_FILE.read_bytes(), raw)
 
     def test_no_plaintext_fallback(self):
         with patch("services.credentials.WINDOWS", False):

@@ -73,7 +73,7 @@ def _save(items: list[dict]) -> None:
     credentials.protect_file(MEMORY_FILE, payload, _PREFIX)
 
 
-def _episodes() -> list[dict[str, Any]]:
+def _episodes(*, migrate: bool = True) -> list[dict[str, Any]]:
     with _lock:
         if not credentials.WINDOWS:
             return list(_volatile.get(MEMORY_FILE, []))
@@ -92,17 +92,20 @@ def _episodes() -> list[dict[str, Any]]:
         # The old format is a sequence of JSON objects. Migrate only recognized records.
         out = []
         for line in raw.splitlines():
+            if not line.strip():
+                continue
             try:
                 item = json.loads(line)
-            except (ValueError, RecursionError):
-                continue
+            except (ValueError, RecursionError) as exc:
+                raise OSError("Incomplete history. Original preserved.") from exc
             if (isinstance(item, dict) and isinstance(item.get("goal"), str)
                     and item.get("engine") in tuple(AGENT_LABEL) and item.get("outcome") in ("achieved", "failed")):
                 out.append({"goal": item["goal"][:300], "engine": item["engine"], "outcome": item["outcome"],
                             "at": str(item.get("at", ""))[:48]})
-        if not out and raw.strip():
-            raise OSError("Unrecognized memory file.")
-        _save(out)
+            else:
+                raise OSError("Unrecognized memory record. Original preserved.")
+        if migrate:
+            _save(out)
         return out[-MAX_EPISODES:]
 
 
@@ -136,6 +139,6 @@ def remember(goal: str, engine: str, outcome: str, why: str, steps: int, seconds
     episode = {"at": datetime.now(timezone.utc).isoformat(), "goal": goal[:300], "engine": engine,
                "outcome": outcome, "why": (why or "")[:200], "steps": steps, "seconds": round(seconds, 1)}
     with _lock:
-        kept = _episodes()[-(MAX_EPISODES - 1):]
+        kept = _episodes(migrate=False)[-(MAX_EPISODES - 1):]
         kept.append(episode)
         _save(kept)
