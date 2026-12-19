@@ -13,6 +13,8 @@ import { ChargeBreakdown, Provenance } from '../components/HotelDetail'
 import { PriceChangeCard } from '../components/PriceChangeCard'
 import { BoundaryShots, GuardTrail } from '../components/GuardTrail'
 import { useTaskey } from '../stores/useTaskey'
+import { useRuns } from '../stores/useRuns'
+import { CheckoutRunView } from '../components/Checkout'
 import { api } from '../services/api'
 import { cx, money } from '../lib/format'
 
@@ -32,6 +34,9 @@ export function CheckoutScreen() {
   const checkout = useTaskey((s) => s.checkout)
 
   const hotel = hotels.find((h) => h.id === selectedHotelId)
+  const runId = checkout?.checkout_id ?? null
+  const run = useRuns((s) => (runId ? s.checkouts[runId] : undefined))
+  const runError = useRuns((s) => (runId ? s.checkoutErrors[runId] : ''))
 
   if (!hotel) {
     return (
@@ -43,6 +48,48 @@ export function CheckoutScreen() {
             body="A checkout summary appears here once you approve a verified property."
           />
         </Panel>
+      </div>
+    )
+  }
+
+  // 1.2.0: approval started a real checkout run — show it live.
+  if (runId) {
+    return (
+      <div className="scroll-quiet relative z-10 mx-auto w-full max-w-[1080px] flex-1 overflow-y-auto px-6 pb-20">
+        <div className="pt-9 pb-6">
+          <div className="text-[13px] font-semibold text-accent2">Booking on {hotel.provider}</div>
+          <h2 className="mt-2 text-[30px] leading-tight tracking-[-0.025em] text-text">{hotel.name}</h2>
+          <p className="mt-2 text-[13.5px] text-muted">
+            Taskey fills your traveller profile on the provider&rsquo;s own site and stops at the payment page.
+          </p>
+        </div>
+        <div className="grid items-start gap-5 lg:grid-cols-[1.25fr_1fr]">
+          <Panel className="px-5 py-5">
+            {run ? (
+              <CheckoutRunView run={run} error={runError} />
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2.5 text-[15px] font-semibold text-text">
+                  <Loader size={16} className="animate-spin text-accent" /> Connecting to checkout {runId}…
+                </div>
+                {runError && <p className="text-[12.5px] text-error">{runError}</p>}
+              </div>
+            )}
+          </Panel>
+          <Panel className="px-5 py-5">
+            <SectionLabel className="mb-4">Your stay</SectionLabel>
+            <dl className="grid grid-cols-2 gap-y-3 border-b border-line pb-3.5">
+              <Detail label="City" value={(requirements.city as string) ?? '—'} />
+              <Detail label="Guests" value={requirements.guests ? String(requirements.guests) : '—'} />
+              <Detail label="Check-in" value={(requirements.check_in as string) ?? '—'} />
+              <Detail label="Check-out" value={(requirements.check_out as string) ?? '—'} />
+            </dl>
+            <div className="mt-3.5">
+              <ChargeBreakdown hotel={hotel} />
+              <Provenance hotel={hotel} className="pt-1" />
+            </div>
+          </Panel>
+        </div>
       </div>
     )
   }

@@ -203,9 +203,11 @@ export interface CheckoutStep {
 }
 
 export interface Checkout {
-  offers?:Record<string,string>
-  best_offer?:string
-  why?:string
+  /** 1.2.0: approving a hotel starts a real checkout run with this id. */
+  checkout_id?: string | null
+  state?: CheckoutState | null
+  filled_fields?: string[]
+  at_payment?: boolean
   hotel_name?: string | null
   provider?: string | null
   source_url?: string | null
@@ -276,6 +278,20 @@ export type EventType =
   | 'task_cancelled'
   | 'olostep_call'
   | 'state_changed'
+  | 'trip_created'
+  | 'document_parsed'
+  | 'stop_planned'
+  | 'leg_search_started'
+  | 'leg_search_completed'
+  | 'stay_search_started'
+  | 'stay_search_completed'
+  | 'budget_checked'
+  | 'trip_ready'
+  | 'checkout_started'
+  | 'checkout_step'
+  | 'checkout_needs_user'
+  | 'checkout_at_payment'
+  | 'checkout_failed'
 
 export interface AppEvent {
   task_id: string
@@ -318,3 +334,189 @@ export const OPTIMIZATIONS: { id: Optimization; label: string }[] = [
   { id: 'best_location', label: 'Best location' },
   { id: 'most_flexible', label: 'Most flexible' },
 ]
+
+/* ------------------------------------------------------------------ 1.2.0 */
+
+export type Gender = 'female' | 'male' | 'other' | ''
+
+/** Traveller profile. Deliberately has no card, UPI, bank or wallet field. */
+export interface Profile {
+  first_name: string
+  last_name: string
+  email: string
+  phone_country_code: string
+  phone: string
+  gender: Gender
+  date_of_birth: string
+  nationality: string
+}
+
+export interface ProfileResponse {
+  configured: boolean
+  profile: Profile | null
+}
+
+export type CheckoutKind = 'hotel' | 'flight' | 'train'
+export type CheckoutState = 'running' | 'needs_user' | 'at_payment' | 'failed' | 'stopped'
+
+export interface CheckoutRequest {
+  kind: CheckoutKind
+  task_id?: string
+  hotel_id?: string
+  offer?: Record<string, unknown>
+}
+
+export interface CheckoutRun {
+  checkout_id: string
+  kind: CheckoutKind
+  provider: string
+  state: CheckoutState
+  message: string
+  url?: string | null
+  filled_fields: string[]
+  quoted_price?: number | null
+  currency?: string | null
+  steps: CheckoutStep[]
+  screenshots: string[]
+  payment_submitted: boolean
+  reservation_created: boolean
+}
+
+export type AskRoute = 'hotel' | 'flight' | 'train' | 'trip' | 'unsupported'
+
+export interface AskResult {
+  route: AskRoute
+  task_id?: string
+  trip_id?: string
+  search?: Record<string, unknown> | null
+  message?: string
+  /** Fields the request did not give (flight/train/trip), with `message` saying which. */
+  missing?: string[]
+  /** route=trip without a start date: what Taskey understood so far. */
+  prefs?: Partial<TripPrefs>
+}
+
+export type TripTransport = 'flight' | 'train' | 'cheapest' | 'fastest'
+
+export interface TripPrefs {
+  origin: string
+  start_date: string
+  travellers: number
+  transport: TripTransport
+  default_nights: number
+  budget_total: number | null
+  return_home: boolean
+}
+
+export type TripState = 'extracting' | 'planning' | 'searching' | 'ready' | 'failed'
+export type RunStatus = 'done' | 'running' | 'failed' | 'pending'
+
+export interface TransportOption {
+  id: string
+  provider: string
+  carrier?: string | null
+  depart?: string | null
+  arrive?: string | null
+  duration_min?: number | null
+  price?: number | null
+  currency?: string | null
+  book_url?: string | null
+  bookable?: boolean
+  [key: string]: unknown
+}
+
+export interface TripLeg {
+  index: number
+  from: string
+  to: string
+  date: string
+  mode: 'flight' | 'train'
+  status: RunStatus
+  options: TransportOption[]
+  chosen?: string | null
+  notice?: string | null
+}
+
+export interface TripStop {
+  index: number
+  city: string
+  nights: number
+  check_in: string
+  check_out: string
+  attractions: string[]
+  /** Optional — only rendered on the map when the backend supplies them. */
+  lat?: number | null
+  lon?: number | null
+  hotels: {
+    status: RunStatus
+    task_id?: string | null
+    top: Hotel[]
+    notice?: string | null
+    chosen?: string | null
+  }
+}
+
+export interface Trip {
+  trip_id: string
+  state: TripState
+  source?: { kind: string; name?: string | null; chars?: number | null } | null
+  stops: TripStop[]
+  legs: TripLeg[]
+  agents: Agent[]
+  totals?: {
+    transport?: number | null
+    stays?: number | null
+    grand?: number | null
+    estimated?: boolean
+    within_budget?: boolean | null
+  } | null
+  notices: string[]
+  prefs?: Partial<TripPrefs> | null
+  error?: string | null
+}
+
+/* ------------------------------------------------------- harness (goal runs) */
+
+export type GoalMode = 'dry-run' | 'live'
+export type GoalState = 'starting' | 'running' | 'needs_confirmation' | 'done' | 'stopped' | 'failed'
+export type GateVerdict = 'allow' | 'confirm' | 'deny'
+
+export interface GoalStep {
+  id: string
+  command: string
+  gate: GateVerdict | string
+  gate_reason?: string | null
+  posted: boolean
+  ms?: number | null
+}
+
+export interface GoalConfirmation {
+  id: number | string
+  action: string
+  reason: string
+  asked_at?: string | null
+  expires_in_s?: number | null
+}
+
+export interface Goal {
+  goal_id: string
+  goal: string
+  mode: GoalMode
+  state: GoalState
+  model?: string | null
+  turns?: number | null
+  steps: GoalStep[]
+  confirmation?: GoalConfirmation | null
+  result?: string | null
+  error?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+}
+
+export interface HarnessStatus {
+  available: boolean
+  freefall_version?: string | null
+  model?: string | null
+  model_reachable?: boolean
+  notes?: string[]
+}

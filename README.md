@@ -2,34 +2,45 @@
 
 [Download Taskey for Windows](https://taskey-travel.vercel.app) · [Artwork](docs/ARTWORK.md)
 
-Taskey 1.1.5 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
+Taskey is a desktop agent harness for Windows. State a goal, such as "write an email to Priya saying I'll be late and send it", and Taskey uses your keyboard and mouse to reach it, the way OpenAI Skydive does. It runs the React client and FastAPI server together on Windows x64 in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
 
-## Search and booking
+The source tree is version 1.2.0 in development. The download page still serves 1.1.5, the travel-only release.
 
-Hotel searches show up to three distinct recommendations. With a maximum total, Balanced favors guest reviews and hotel class among eligible stays. Cheapest still emphasizes price. Hotel class is the minimum published star classification, separate from the guest score out of five. A missing classification cannot satisfy a star filter.
+## Desktop goals
 
-Taskey checks Booking.com directly and uses Google Hotels to compare full-stay prices from selected booking sites. A live search takes up to five Olostep requests, including up to three Google property pages. Results depend on the sites and rates available for the dates and guests. Google comparisons require one room and INR. Mandatory breakfast or cancellation terms require direct results.
+Taskey drives the desktop through [freefall](https://github.com/walidboulanouar/freefall) 0.3.0 (MIT), which watches the screen and posts input. freefall runs in its own virtual environment because it pins every dependency; Taskey starts its command line and never imports it. Install it with `pwsh scripts/install_freefall.ps1`.
 
-Taskey checks the provider label against an exact list of HTTPS hosts, skips unknown providers and opens Google Hotels for review. This cannot guarantee the legitimacy of a listing. Always check the final website, price and room terms. Different sites can quote different rooms. For matching property names, the direct listing keeps its own price and conditions. Comparison-only stays cannot trigger automated checkout or wallet payments.
+The model is the local Ollama `qwen3.5:4b`. Nothing leaves the PC. A 4B model is small for screen control: in testing it sometimes planned the right steps and sometimes typed into the wrong place, then reported success. Use a dry run first. The model is set by `TASKEY_DESKTOP_MODEL`.
 
-The airport option requires a reported or calculated distance of at most 5 km. Taskey uses provider coordinates when available and can look up up to six missing hotel locations through Nominatim per live search. Calculated distances are straight-line estimates. Unlocated stays without an airport distance are excluded. Airport travel estimates cover one arrival and one departure.
+- **Dry run** is the default. freefall plans each step from a screenshot and posts nothing.
+- **Live** uses the real keyboard and mouse, and needs an explicit choice for each goal.
+- **Confirmations.** freefall's safety gate asks before sending a message or email, deleting, paying, entering credentials, closing windows and typing a line break. Taskey shows each one as an Approve / Deny card. Taskey never answers for you; no answer within 60 seconds counts as no.
+- **Stopping.** Press Esc twice anywhere, or use Stop in Taskey.
+- **One goal at a time**, because there is one keyboard and one mouse.
+- **Results are claims.** A finished goal shows what the model reports. freefall's own "unverified" result is shown as a failure, not as done.
 
-Connect Olostep on first launch. Windows encrypts the saved key for the current user. Use Settings to replace or forget it. The source server can read a private .env file and keeps keys entered through the UI in memory. No shared key ships in the installer.
+## Travel skill
 
-Max total sets a per-search cap in whole rupees for the full party. Leave it blank for no explicit cap. Hotels count all nights and estimated local travel when available. Rail and air use one-way group fares. Dining uses the group deposit only. The limit applies to the simulated costs, and excludes unpublished provider fees. Offers over the cap cannot debit the wallet.
+Travel is one skill inside the harness: **Ask Taskey** for hotels, flights and trains, and a trip planner that reads a list of places from a `.txt`, `.md`, `.pdf` or `.docx` file.
 
-Auto-book selects a live match and simulates checkout. Each Windows profile starts with ₹1,00,000 of simulated funds. Invoices and balance persist in the local Taskey data directory across upgrades. Offers expire in 30 minutes. Paying the same offer twice returns its original invoice. A new search creates fresh offers. No money moves and no provider receives a reservation.
+Hotel searches show up to three distinct recommendations. Balanced favors guest reviews and hotel class among eligible stays; Cheapest emphasizes price. Taskey checks Booking.com directly and uses Google Hotels to compare full-stay prices from selected booking sites. A live search takes up to five Olostep requests. Taskey checks the provider label against an exact list of HTTPS hosts and skips unknown providers. This cannot guarantee the legitimacy of a listing; always check the final website, price and room terms. The airport option requires a reported or calculated distance of at most 5 km; calculated distances are straight-line estimates.
 
-| Search | Selection | Wallet price |
-| --- | --- | --- |
-| Hotels | Top pick when it is a direct Booking.com stay with a public INR price | Stay total with known charges, excluding local travel |
-| Flights | ixigo calendar fare for the requested day only | Starting price per traveller |
-| Trains | Shortest listed ixigo journey for the weekday | Starting route fare when available or simulated ₹750 per traveller |
-| Restaurants | Highest rated Google Maps match, using listing order for ties | Simulated ₹500 deposit per guest |
+The trip planner keeps the document's order of places, checks that every place it extracts appears in the document, and computes dates in code. Each transport leg and each city's stay is searched by its own agent in parallel. Flights are ixigo calendar fares for the exact day. Trains use the route's starting class fare; a route with no published fare shows no price.
 
-Only Olostep fetches listing pages. The local parsers read its responses. Provider coverage, result counts and formats can change. Prices and schedules require confirmation. Restaurant listings do not establish table availability. Recorded mode only reads previously saved responses. Hotel geocoding uses Nominatim and the map uses CARTO tiles. Playwright handles the user-approved hotel checkout flow.
+Connect Olostep on first launch. Windows encrypts the saved key for the current user. The source server can read a private .env file and keeps keys entered through the UI in memory. No shared key ships in the installer.
 
-The structured forms work without a language model. **Ask Taskey** uses a local Ollama server and `qwen3.5:4b` for natural-language hotel requests. Start Ollama and run `ollama pull qwen3.5:4b` before using it.
+## Booking
+
+Taskey does not pay or book. For a direct Booking.com stay it opens the real listing in a private browser window, selects the room, fills the guest form from your traveller profile, moves to Booking.com's payment step and stops there with nothing entered. You pay in that window.
+
+- The traveller profile (name, email, phone, gender, date of birth, nationality) is set in Settings and encrypted for your Windows user. It has no field for card, UPI or bank details.
+- The automation may press only two declared buttons, at the step where each belongs: the room table's "I'll reserve" and "Next: Final details". Any other button, or the same button with different wording, hands the window to you.
+- Fields are filled by their standard autocomplete type. Card, password, OTP and document fields are never filled.
+- "At the payment page" is claimed only when the page is on Booking.com, shows payment wording or card fields, and shows a Complete booking or Pay control. Otherwise the window is handed to you.
+- Captchas, logins and OTPs are handed to you, never bypassed.
+- Flights and trains open the official booking page for the chosen option. Flight sites ask for an OTP login and Indian train tickets need your IRCTC login, so you continue from there.
+
+The simulated wallet of 1.1.x is gone, along with its invented ₹750 train fare and ₹500 dining deposit.
 
 ## Run from source
 
@@ -40,6 +51,7 @@ uv venv --python 3.12 .venv
 uv pip install -r backend/requirements.txt
 .venv/Scripts/python -m playwright install chromium
 npm ci --prefix frontend
+pwsh scripts/install_freefall.ps1
 .venv/Scripts/python backend/main.py
 ```
 

@@ -32,3 +32,6 @@ Thumbs.db
 .vercel/
 release/public/
 *.pem
+
+# freefall run logs can describe the screen. Never commit them.
+runs/

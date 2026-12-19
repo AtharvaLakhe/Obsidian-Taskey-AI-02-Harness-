@@ -3,6 +3,7 @@ import { ChevronUp, Layers } from 'lucide-react'
 import { useTaskey } from '../stores/useTaskey'
 import { cx } from '../lib/format'
 import { RuntimeChip } from './Header'
+import { useOlostepTotals } from './OlostepPanel'
 
 export function Footer() {
   const health = useTaskey((s) => s.health)
@@ -11,6 +12,7 @@ export function Footer() {
   const setTrayOpen = useTaskey((s) => s.setTrayOpen)
   const connection = useTaskey((s) => s.connection)
   const olostep = useTaskey((s) => s.olostep)
+  const { used } = useOlostepTotals()
 
   const online = !!health && health.status === 'online' && !healthError
   const checking = !health && !healthError
@@ -56,7 +58,7 @@ export function Footer() {
         <RuntimeChip className="hidden sm:inline-flex md:hidden" />
         {olostep.configured && (
           <span className="tabnum hidden text-[11px] text-muted lg:inline">
-            Olostep · {olostep.credits_used.toLocaleString('en-IN')} credits used
+            Olostep · {used.toLocaleString('en-IN')} credits used
           </span>
         )}
         <button

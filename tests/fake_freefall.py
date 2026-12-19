@@ -1,0 +1,48 @@
+"""Stand-in for `freefall run` in tests. Prints freefall 0.3.0's real line formats
+and reads confirmations from stdin exactly as freefall does (piped stdin, any
+answer other than y/yes is no). Injects nothing anywhere."""
+import sys
+import time
+
+args = sys.argv[1:]
+goal = args[args.index("--text") + 1] if "--text" in args else ""
+live = "--live" in args
+t0 = time.time()
+
+
+def out(line: str, end: str = "\n") -> None:
+    sys.stdout.write(f"[{time.time() - t0:8.3f}] {line}{end}" if line else end)
+    sys.stdout.flush()
+
+
+def ask(desc: str, reason: str) -> bool:
+    sys.stdout.write(f"\n[confirm] {desc}  ({reason}). Run it? [y/N] ")
+    sys.stdout.flush()
+    answer = sys.stdin.readline()
+    return answer.strip().lower() in {"y", "yes"}
+
+
+prefix = "posted" if live else "would post"
+out(f"freefall 0.3.0 | mode={'live' if live else 'dry-run'} | session fake")
+out(f"task: {goal}")
+out("turn 1: frame #1 age 100 ms -> fake")
+out("cmd 1.1  press win")
+out(f"  {prefix}: key_down(cmd=0x5b) key_up(cmd=0x5b)")
+out("  gate: allow risk=0.00 (local, 0 ms) | total=10 ms")
+
+if "confirm" in goal or "hang" in goal:
+    out('cmd 1.2  type "hi\\n"')
+    if live and not ask('type "hi\\n"', "multiline text presses Return"):
+        out('  DENIED type "hi\\n": declined by user')
+        out("result: stopped after 1 turn(s), 2 command(s) [declined]")
+        sys.exit(0)
+    out(f"  {prefix}: unicode('hi')")
+    out("  gate: confirm risk=0.00 (local, 0 ms) [multiline text presses Return] | total=12 ms")
+
+if "unverified" in goal:
+    out("result: unverified after 1 turn(s), 2 command(s); model claimed: email sent")
+    out("  why: the screen did not change after the last command")
+else:
+    out('cmd 1.3  done "finished"')
+    out("  gate: allow | total=13 ms")
+    out("result: done after 1 turn(s), 3 command(s): finished")

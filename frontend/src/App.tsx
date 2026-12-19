@@ -1,7 +1,12 @@
 import { KeySetup } from './components/KeySetup'
-import { WalletDialog } from './components/Wallet'
+import { ProfileDialog } from './components/Profile'
+import { CheckoutChip, CheckoutDialog } from './components/Checkout'
+import { TripScreen } from './screens/TripScreen'
+import { HarnessHome } from './screens/HarnessHome'
+import { GoalScreen } from './screens/GoalScreen'
+import { closeTrip, openGoal, openTrip, storedGoal, storedTrip, trackCheckout, useRuns } from './stores/useRuns'
 import './automation.css'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Header, RecordedDataBanner } from './components/Header'
 import { Footer } from './components/Footer'
@@ -18,7 +23,6 @@ import { useHealth } from './hooks/useTaskeyHooks'
 import { useTaskey } from './stores/useTaskey'
 import { api } from './services/api'
 import { socket } from './services/socket'
-import type { HotelFilters } from './types/contract'
 
 const TASK_KEY = 'taskey.task_id'
 
@@ -27,11 +31,12 @@ export default function App() {
   const screen = useTaskey((s) => s.screen)
   const taskId = useTaskey((s) => s.taskId)
   const state = useTaskey((s) => s.state)
-  const startTask = useTaskey((s) => s.startTask)
   const resumeTask = useTaskey((s) => s.resumeTask)
   const applySnapshot = useTaskey((s) => s.applySnapshot)
-  const setSubmitting = useTaskey((s) => s.setSubmitting)
-  const setError = useTaskey((s) => s.setError)
+  const setScreen = useTaskey((s) => s.setScreen)
+  const checkoutId = useTaskey((s) => s.checkout?.checkout_id ?? null)
+  const tripId = useRuns((s) => s.tripId)
+  const goalId = useRuns((s) => s.goalId)
   const setTrayOpen = useTaskey((s) => s.setTrayOpen)
   const trayOpen = useTaskey((s) => s.trayOpen)
   const reset = useTaskey((s) => s.reset)
@@ -71,6 +76,26 @@ export default function App() {
       })
   }, [taskId, resumeTask, applySnapshot])
 
+  // …and the same for a trip plan or a desktop goal, when no hotel task owns the screen.
+  useEffect(() => {
+    if (useTaskey.getState().taskId || useRuns.getState().tripId || useRuns.getState().goalId) return
+    const goal = storedGoal()
+    if (goal) {
+      openGoal(goal)
+      setScreen('goal')
+      return
+    }
+    const stored = storedTrip()
+    if (!stored) return
+    openTrip(stored.id, stored.prefs)
+    setScreen('trip')
+  }, [setScreen])
+
+  // Approving a hotel starts a real checkout run; follow it.
+  useEffect(() => {
+    if (checkoutId) trackCheckout(checkoutId, { open: false, label: 'Hotel stay' })
+  }, [checkoutId])
+
   // Socket lifecycle follows the active task.
   useEffect(() => {
     if (!taskId) return
@@ -108,32 +133,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [setTrayOpen, trayOpen])
 
-  const submit = useCallback(
-    async (text: string, auto: boolean, filters: HotelFilters) => {
-      setSubmitting(true)
-      setError(null)
-      try {
-        const res = await api.createTask(text, auto, filters)
-        startTask(res.task_id, res.state, text)
-      } catch {
-        setError(
-          'Taskey could not reach its backend on 127.0.0.1:8000. Start the server and send the request again — nothing was submitted.',
-        )
-      } finally {
-        setSubmitting(false)
-      }
-    },
-    [setSubmitting, setError, startTask],
-  )
-
   const connected = useTaskey((s) => s.health?.olostep.configured)
   if (!connected) return <KeySetup retry={retry} problem={problem} />
   return (
     <>
-      <WalletDialog />
+      <ProfileDialog />
+      <CheckoutDialog />
+      <CheckoutChip />
       <div
         className={`taskey-field flex h-full flex-col overflow-hidden transition-[padding] duration-400 ease-[cubic-bezier(0.3,0,0,1)] ${
-          trayOpen ? 'xl:pr-[396px]' : ''
+          trayOpen ? 'xl:pr-[440px]' : ''
         }`}
       >
         {problem && (
@@ -151,7 +160,10 @@ export default function App() {
               className="z-10 mx-auto mt-2 rounded-lg border border-line px-4 py-2 text-sm text-accent"
               onClick={() => {
                 sessionStorage.removeItem(TASK_KEY)
+                closeTrip()
                 reset()
+                // Hotel searches belong to the Travel skill — go back there.
+                setScreen('travel')
               }}
             >
               Start new search
@@ -166,7 +178,10 @@ export default function App() {
               transition={{ duration: 0.34, ease: [0.3, 0, 0, 1] }}
               className="flex min-h-0 flex-1 flex-col"
             >
-              {screen === 'home' && <HomeScreen library={library} onLibrary={setLibrary} onSubmit={submit} />}
+              {screen === 'home' && <HarnessHome />}
+              {screen === 'travel' && <HomeScreen library={library} onLibrary={setLibrary} />}
+              {screen === 'goal' && (goalId ? <GoalScreen /> : <HarnessHome />)}
+              {screen === 'trip' && (tripId ? <TripScreen /> : <HomeScreen library={library} onLibrary={setLibrary} />)}
               {screen === 'clarify' && <ClarifyScreen />}
               {screen === 'work' && <WorkScreen />}
               {screen === 'compare' && <ComparisonScreen />}
@@ -176,7 +191,7 @@ export default function App() {
         </main>
 
         <ApprovalWidget />
-        {screen !== 'home' && <Footer />}
+        {screen !== 'home' && screen !== 'travel' && <Footer />}
       </div>
 
       <AgentTray />

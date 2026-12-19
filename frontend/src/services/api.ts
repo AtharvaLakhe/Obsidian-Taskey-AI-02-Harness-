@@ -1,4 +1,14 @@
 import type {
+  Goal,
+  GoalMode,
+  HarnessStatus,
+  AskResult,
+  CheckoutRequest,
+  CheckoutRun,
+  Profile,
+  ProfileResponse,
+  Trip,
+  TripPrefs,
   DataMode,
   Health,
   HotelFilters,
@@ -20,9 +30,11 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const multipart = typeof FormData !== 'undefined' && init?.body instanceof FormData
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    // Let the browser set the multipart boundary itself.
+    headers: multipart ? { ...init?.headers } : { 'Content-Type': 'application/json', ...init?.headers },
   })
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({}))
@@ -84,4 +96,56 @@ export const api = {
     request<{ mode: DataMode }>('/data-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
 
   summaryUrl: (id: string) => `${BASE}/task/${id}/summary.html`,
+
+  /* ---- 1.2.0 · harness ------------------------------------------------ */
+
+  harness: () => request<HarnessStatus>('/harness', { cache: 'no-store' }),
+  startGoal: (goal: string, mode: GoalMode) =>
+    request<{ goal_id: string }>('/goal', { method: 'POST', body: JSON.stringify({ goal, mode }) }),
+  goal: (id: string) => request<Goal>(`/goal/${id}`, { cache: 'no-store' }),
+  confirmGoal: (id: string, approve: boolean) =>
+    request<Goal>(`/goal/${id}/confirm`, { method: 'POST', body: JSON.stringify({ approve }) }),
+  stopGoal: (id: string) => request<Goal>(`/goal/${id}/stop`, { method: 'POST' }),
+  goals: () => request<Goal[]>('/goals', { cache: 'no-store' }),
+
+  /* ---- 1.2.0 · travel skill ------------------------------------------- */
+
+  profile: () => request<ProfileResponse>('/profile', { cache: 'no-store' }),
+  saveProfile: (profile: Profile) =>
+    request<ProfileResponse>('/profile', { method: 'PUT', body: JSON.stringify(profile) }),
+  deleteProfile: () => request<{ configured: false }>('/profile', { method: 'DELETE' }),
+
+  startCheckout: (body: CheckoutRequest) =>
+    request<{ checkout_id: string }>('/checkout', { method: 'POST', body: JSON.stringify(body) }),
+  checkout: (id: string) => request<CheckoutRun>(`/checkout/${id}`, { cache: 'no-store' }),
+  stopCheckout: (id: string) =>
+    request<{ state: 'stopped' }>(`/checkout/${id}/stop`, { method: 'POST' }),
+
+  ask: (text: string) => request<AskResult>('/ask', { method: 'POST', body: JSON.stringify({ text }) }),
+  search: <T>(search: Record<string, unknown>) =>
+    request<T>('/search', { method: 'POST', body: JSON.stringify(search) }),
+
+  planTrip: (prefs: TripPrefs, file?: File | null, text?: string) => {
+    const form = new FormData()
+    if (file) form.append('file', file)
+    if (text?.trim()) form.append('text', text.trim())
+    form.append('prefs', JSON.stringify(prefs))
+    return request<{ trip_id: string }>('/trip', { method: 'POST', body: form })
+  },
+  trip: (id: string) => request<Trip>(`/trip/${id}`, { cache: 'no-store' }),
+  chooseTrip: (id: string, choice: { leg: number; option_id: string } | { stop: number; hotel_id: string }) =>
+    request<Trip>(`/trip/${id}/choose`, { method: 'POST', body: JSON.stringify(choice) }),
+}
+
+/** True when the backend refused a checkout because no traveller profile exists. */
+export const profileRequired = (e: unknown) =>
+  e instanceof ApiError && e.status === 409 && /profile_required/.test(e.message)
+
+/** Human message for a failed call — never a bare TypeError. */
+export function problem(e: unknown, fallback: string) {
+  if (e instanceof ApiError) {
+    if (e.status === 404) return 'This Taskey backend does not offer that yet (HTTP 404). Update or restart the local service.'
+    return e.message
+  }
+  return fallback
 }

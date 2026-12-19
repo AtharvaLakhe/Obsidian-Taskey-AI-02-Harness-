@@ -39,7 +39,7 @@ from schemas.models import (
 from services import intelligence
 from services.events import bus
 from services.geocode import geocode
-from services import wallet
+from services import notices
 from services.olostep import FETCHED_AT_KEY, MissingKeyError, OlostepClient, OlostepError
 
 AGENT_ROSTER: list[tuple[str, str, str, list[str]]] = [
@@ -70,8 +70,7 @@ ALLOWED_STATES: dict[WorkflowState, set[WorkflowState]] = {
     WorkflowState.PLANNING: {WorkflowState.RESEARCHING, WorkflowState.FAILED, WorkflowState.CANCELLED},
     WorkflowState.RESEARCHING: {WorkflowState.ANALYZING, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
     WorkflowState.ANALYZING: {WorkflowState.VERIFYING, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
-    WorkflowState.WALLET_READY: {WorkflowState.CANCELLED},
-    WorkflowState.VERIFYING: {WorkflowState.WALLET_READY, WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
+    WorkflowState.VERIFYING: {WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.FAILED, WorkflowState.PAUSED, WorkflowState.CANCELLED},
     WorkflowState.WAITING_FOR_APPROVAL: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.WAITING_FOR_APPROVAL, WorkflowState.CANCELLED},
     WorkflowState.PREPARING_CHECKOUT: {WorkflowState.CHECKOUT_READY, WorkflowState.WAITING_FOR_USER, WorkflowState.FAILED, WorkflowState.CANCELLED},
     WorkflowState.WAITING_FOR_USER: {WorkflowState.PREPARING_CHECKOUT, WorkflowState.CHECKOUT_READY, WorkflowState.CANCELLED},
@@ -450,11 +449,6 @@ class Orchestrator:
             await task.safe_point()
             await self._verify(task)
             await task.safe_point()
-            task.checkout.update(wallet.hotel_offers(task))
-
-            if task.checkout.get("best_offer"):
-                await self._set_state(task, WorkflowState.WALLET_READY)
-                return
             await self._set_state(task, WorkflowState.WAITING_FOR_APPROVAL)
             best = task.recommendations.get("best_overall")
             await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_requested",
@@ -506,7 +500,7 @@ class Orchestrator:
             if isinstance(listings, MissingKeyError):
                 direct_error = str(listings)
             elif isinstance(listings, OlostepError):
-                direct_error = wallet.fetch_problem(task.olostep, url)
+                direct_error = notices.fetch_problem(task.olostep, url)
             else:
                 logging.warning("Booking.com search failed (%s)", type(listings).__name__)
             listings = []

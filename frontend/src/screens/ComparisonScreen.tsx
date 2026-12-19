@@ -1,4 +1,3 @@
-import { HotelAutomation } from '../components/Wallet'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { BedDouble, ChevronDown, ExternalLink, Hotel as HotelIcon, Lightbulb, Map as MapIcon, Sliders } from 'lucide-react'
@@ -357,7 +356,6 @@ export function ComparisonScreen() {
 
   return (
     <div className="hotel-results scroll-quiet relative z-10 mx-auto w-full max-w-[1120px] flex-1 overflow-y-auto px-6 pb-36">
-      <HotelAutomation />
       <div className="flex flex-wrap items-end justify-between gap-5 pt-8 pb-7">
         <div>
           <SectionLabel>{[city, min_stars && (min_stars === 5 ? '5 stars' : min_stars + '+ stars'),

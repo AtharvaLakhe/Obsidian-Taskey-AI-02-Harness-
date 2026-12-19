@@ -1,4 +1,3 @@
-import {Book} from './Wallet'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -13,7 +12,8 @@ import {
   X,
 } from 'lucide-react'
 import { useTaskey } from '../stores/useTaskey'
-import { api } from '../services/api'
+import { api, problem } from '../services/api'
+import { withProfile } from '../stores/useRuns'
 import { cx, money, plural } from '../lib/format'
 import { Button, Pill, SectionLabel } from './ui'
 import { Provenance, confirmedTotal, extraTransport, unconfirmedTotal } from './HotelDetail'
@@ -129,15 +129,13 @@ export function ApprovalWidget() {
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
 
   const trayOpen = useTaskey((s) => s.trayOpen)
-  const checkout=useTaskey(s=>s.checkout)
-  const visible = !checkout?.why && !checkout?.best_offer && !dismissed && !stopped && state === 'WAITING_FOR_APPROVAL'
+  const visible = !dismissed && !stopped && state === 'WAITING_FOR_APPROVAL'
 
   const hotel =
     hotels.find((h) => h.id === selectedHotelId) ?? recommendations.best_overall ?? hotels[0] ?? null
 
   if (!visible || !hotel || hotel.score == null || hotel.comparison_only) return null
 
-  const offer=checkout?.offers?.[hotel.id]
   const canApprove = hotel.verification === 'VERIFIED' &&
     Object.values(recommendations).some((pick) => pick?.id === hotel.id)
   const checks = constraints(hotel, requirements)
@@ -148,9 +146,11 @@ export function ApprovalWidget() {
     setBusy('approve')
     try {
       setError('')
-      applySnapshot(await api.approve(taskId, hotel.id))
-    } catch {
-      setError('Approval was not confirmed. Check the current shortlist before retrying.')
+      // 409 profile_required opens the traveller form, then retries the approval.
+      const snap = await withProfile(() => api.approve(taskId, hotel.id))
+      if (snap) applySnapshot(snap)
+    } catch (e) {
+      setError(problem(e, 'Booking was not started. Check the current shortlist before retrying.'))
     } finally {
       setBusy(null)
     }
@@ -318,25 +318,25 @@ export function ApprovalWidget() {
                 <Provenance hotel={hotel} />
 
                 <div className="rounded-lg border border-line bg-bg/40 px-2.5 py-2 text-[10px] leading-relaxed text-muted">
-                  {offer?'Wallet payments are simulated. No reservation will be sent.':'No eligible wallet price for this stay. Review the listing with the provider.'}
+                  Book opens {hotel.provider} in a browser window, fills your traveller profile and stops at
+                  the payment page. You pay there yourself — Taskey never enters payment details.
                 </div>
               </div>
 
               <div className="space-y-1.5 border-t border-line px-4 py-3">
-                {offer&&<Book id={offer}/>}
                 {error && <p role="alert" className="text-xs text-error">{error}</p>}
                 {!canApprove && (
                   <p className="text-xs text-warning">Select a shortlisted option with a confirmed search price.</p>
                 )}
                 <Button
-                  variant="outline"
+                  variant="primary"
                   size="md"
                   icon={ArrowRight}
                   className="w-full"
                   disabled={busy !== null || !canApprove}
                   onClick={() => void approve()}
                 >
-                  {busy === 'approve' ? 'Preparing…' : 'Preview provider page'}
+                  {busy === 'approve' ? 'Starting checkout…' : `Book on ${hotel.provider}`}
                 </Button>
                 <div className="flex gap-1.5">
                   <Button

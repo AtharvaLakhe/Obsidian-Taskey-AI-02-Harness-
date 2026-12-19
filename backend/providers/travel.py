@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from providers import booking
-from services import wallet
+from services import notices
 from schemas.models import Requirements
 from services.olostep import FETCHED_AT_KEY, OlostepClient, OlostepError
 
@@ -95,7 +95,9 @@ def places(q, flight):
 
 def airport(name):
     codes, cities = airports()
-    code = name.upper() if name.upper() in codes else cities.get(name.casefold())
+    # City names first: "Goa" is also Genoa's IATA code (GOA), and a traveller who
+    # types a place name means the place.
+    code = cities.get(name.casefold()) or (name.upper() if name.upper() in codes else None)
     if not code:
         return None
     city = {"DEL": "new-delhi", "BLR": "bengaluru", "GOI": "goa"}.get(code, slug(codes[code]["city"]))
@@ -202,11 +204,18 @@ def flights(doc, q, fetched):
                    url=flight_link(route, day, q.people))
 
 
-def prepare_offers(result, q, doc):
-    if result["recorded"]:
-        result["notice"] = "Recorded results are for comparison only. Switch to Live to use your wallet."
-        return
+PROVIDER_OF = {"Flights": "ixigo", "Trains": "ixigo", "Restaurants": "Google Maps"}
+KIND_OF = {"Flights": "flight", "Trains": "train"}
+
+
+def prepare_options(result, q, doc):
+    """Rank options and attach each one's official booking link.
+
+    Prices are only ever what the provider published. A train with no listed class
+    fare has no price - it is not given an invented one - and restaurants have no
+    price at all. Booking happens on the provider's site via /api/checkout."""
     rows = result["items"]
+    route_fare = None
     if q.category == "Trains":
         fares = []
         for row in doc.select("tr"):
@@ -215,49 +224,48 @@ def prepare_offers(result, q, doc):
                 match = re.fullmatch(r"₹\s*([\d,]+)", fields[1])
                 if match and (price := int(match[1].replace(",", ""))) > 0:
                     fares.append(price)
-        amount = min(fares) if fares else 750
-        basis = ("ixigo starting fare for this route" if fares else "Simulated fare, no class price listed")
-        basis += f" · ₹{amount:,} per traveller. Seat availability unknown."
+        route_fare = min(fares) if fares else None
+        result["basis"] = (f"ixigo starting fare for this route · ₹{route_fare:,} per traveller. "
+                           "Seat availability unknown." if route_fare
+                           else "ixigo lists no class fare for this route. Check the fare on IRCTC.")
         rows.sort(key=lambda row: row["minutes"])
     elif q.category == "Restaurants":
         rows.sort(key=lambda row: -row["rating"])
-        amount = 500
-        basis = "Simulated deposit of ₹500 per guest. Google Maps does not confirm table availability."
-    quotes, eligible, excluded = [], [], []
+        result["basis"] = "Google Maps does not confirm table availability or prices."
+
+    eligible, excluded = [], []
     for row in rows:
-        name = row["name"]
-        day = str(q.day)
+        price = None
         if q.category == "Flights":
-            if row["day"] != day or row["price"] <= 0:
+            if row["day"] != str(q.day) or row["price"] <= 0:
                 continue
-            amount = row["price"]
-            basis = f"ixigo calendar fare from ₹{amount:,} per traveller. Final fare and seats unconfirmed."
-            name = row["detail"]
+            price = row["price"]
+            result["basis"] = "ixigo calendar fare per traveller. Final fare and seats are confirmed on ixigo."
         elif q.category == "Trains":
-            name += " · " + row["detail"]
-        else:
-            day += " · " + q.time
-        row["amount"] = amount * q.people
-        if q.budget_total is not None and row["amount"] > q.budget_total:
+            price = route_fare
+        row["price"] = price
+        row["amount"] = price * q.people if price else None
+        if row["amount"] is not None and q.budget_total is not None and row["amount"] > q.budget_total:
             row["over_by"] = row["amount"] - q.budget_total
             excluded.append(row["amount"])
-            result["basis"] = basis
             continue
+        row["provider"] = PROVIDER_OF.get(q.category, "")
+        row["book_url"] = row.get("url")
+        row["bookable"] = q.category in KIND_OF and bool(row.get("url"))
+        row["kind"] = KIND_OF.get(q.category)
+        row["currency"] = "INR"
         eligible.append(row)
-        quotes.append(dict(budget_total=q.budget_total, trip_total=row["amount"], category=q.category, name=name, trip=" → ".join(filter(None, [q.origin, q.destination])),
-                           date=day, people=q.people, amount=row["amount"], basis=basis))
-    if not quotes and excluded:
-        result["notice"] = wallet.over_budget(min(excluded), q.budget_total)
+    result["items"] = eligible
+    if not eligible and excluded:
+        result["notice"] = notices.over_budget(min(excluded), q.budget_total)
         return
-    if not quotes:
-        result["notice"] = "ixigo has no fare for your exact date. Nearby dates are for comparison only. Try changing the departure date."
+    if not eligible and q.category == "Flights":
+        result["notice"] = "ixigo has no fare for your exact date. Try changing the departure date."
         return
-    wallet.issue(quotes)
-    for row, offer in zip(eligible, quotes):
-        row["offer_id"] = offer["id"]
-    result["basis"] = quotes[0]["basis"]
-    if q.auto_book:
-        result["best_offer"] = quotes[0]["id"]
+    if result["recorded"]:
+        result["notice"] = "Recorded results. Prices may have changed - search live before booking."
+    if q.auto_book and eligible and eligible[0]["bookable"]:
+        result["best_option"] = 0
 
 
 async def search(q: Search):
@@ -283,7 +291,7 @@ async def search(q: Search):
                 rows = restaurants(doc)
             result["items"] = list(rows)[:40]
             if result["items"]:
-                prepare_offers(result, q, doc)
+                prepare_options(result, q, doc)
             else:
                 result["notice"] = {
                     "Flights": "No fare near this date was published on the ixigo route page. Try another date.",
@@ -291,7 +299,7 @@ async def search(q: Search):
                     "Restaurants": "Google Maps returned no readable listings. Try a broader area or remove the cuisine.",
                 }[q.category]
         except OlostepError:
-            result["notice"] = wallet.fetch_problem(client)
+            result["notice"] = notices.fetch_problem(client)
         except (ValueError, KeyError, TypeError, AttributeError):
             result["notice"] = "The provider returned an unfamiliar format. Open the source to check."
         if client.calls:

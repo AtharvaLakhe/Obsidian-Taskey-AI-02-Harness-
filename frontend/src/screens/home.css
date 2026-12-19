@@ -702,3 +702,355 @@ article .heart {
     right: 4%;
   }
 }
+
+.serif-title {
+  font-family: var(--serif);
+  font-weight: 470;
+  letter-spacing: -0.035em;
+}
+
+/* ---- 1.2.0 · Ask Taskey home ------------------------------------------ */
+.modes .ask-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 64px;
+  position: relative;
+  font-size: 16px;
+  font-weight: 640;
+  color: var(--color-text);
+}
+.modes .ask-title svg {
+  width: 19px;
+  height: 19px;
+  color: #bc532c;
+}
+.modes .ask-title:after {
+  content: '';
+  height: 3px;
+  position: absolute;
+  inset: auto 0 -1px;
+  border-radius: 3px;
+  background: #d65b32;
+}
+.modes .doc-entry {
+  margin-left: auto;
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+.modes .doc-entry:hover {
+  color: var(--rust);
+}
+.ask {
+  border: 1px solid var(--color-line-strong);
+  border-radius: 16px;
+  padding: 6px 6px 6px 10px;
+  background: var(--color-elevated);
+  transition: border-color 0.2s;
+}
+.ask:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 14%, transparent);
+}
+.ask input {
+  font-size: 17px;
+  font-weight: 520;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+.ask .mic {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+}
+.ask .mic:hover,
+.ask .mic[aria-pressed='true'] {
+  color: var(--rust);
+  background: #fbeee8;
+}
+.ask .mic svg {
+  width: 20px;
+  height: 20px;
+}
+.ask .primary {
+  height: 50px;
+}
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.suggest > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+  margin-right: 2px;
+}
+.suggest button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line-strong);
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--color-text);
+  transition:
+    border-color 0.2s,
+    color 0.2s;
+}
+.suggest button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--color-accent);
+}
+.suggest button:hover {
+  border-color: var(--rust);
+  color: var(--rust);
+}
+.ask-hint {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+.unsupported {
+  margin-top: 26px;
+  padding: 22px 24px;
+  border-radius: 18px;
+  border: 1px solid #e8cdb8;
+  background: #fff6ee;
+}
+.unsupported strong {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.unsupported p {
+  color: var(--color-text) !important;
+}
+.unsupported button {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.doc-card {
+  margin-top: 22px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  text-align: left;
+  padding: 20px 24px;
+  border-radius: 18px;
+  border: 1px dashed #b6c6bf;
+  background: #f8fbfa;
+  transition: border-color 0.2s;
+}
+.doc-card:hover {
+  border-color: var(--color-accent);
+}
+.doc-card > svg {
+  width: 26px;
+  height: 26px;
+  color: var(--rust);
+  flex: none;
+}
+.doc-card > svg:last-child {
+  width: 20px;
+  color: var(--color-accent);
+  margin-left: auto;
+}
+.doc-card span {
+  display: grid;
+  gap: 3px;
+}
+.doc-card strong {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.doc-card small {
+  font-size: 14px;
+  color: var(--color-muted);
+}
+@media (max-width: 620px) {
+  .modes .ask-title {
+    font-size: 13px;
+    height: 54px;
+  }
+  .modes .doc-entry {
+    flex-direction: row;
+    font-size: 11px;
+  }
+  .ask .primary {
+    height: 44px;
+  }
+  .ask input {
+    font-size: 15px;
+  }
+}
+.unsupported.needs {
+  border-color: color-mix(in oklab, var(--color-accent) 35%, transparent);
+  background: #eef6f4;
+}
+
+/* ---- 1.2.0 · harness home --------------------------------------------- */
+.harness-title {
+  font-family: var(--serif);
+  font-size: clamp(46px, 5.6vw, 84px);
+  line-height: 1.04;
+  font-weight: 440;
+  letter-spacing: -0.05em;
+  color: var(--color-text);
+  max-width: 13ch;
+}
+.goal-box {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: 22px;
+  box-shadow:
+    0 10px 38px -14px #203b3c30,
+    0 1px 3px #203b3c12;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.goal-box:focus-within {
+  border-color: var(--color-accent);
+}
+.goal-box textarea {
+  display: block;
+  width: 100%;
+  padding: 22px 24px 8px;
+  font-size: 20px;
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  outline: none;
+  min-height: 110px;
+}
+.goal-box textarea::placeholder {
+  color: #7a8c8a;
+  font-weight: 430;
+}
+.goal-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 12px 16px;
+}
+.goal-bar .mode {
+  display: flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-line);
+}
+.goal-bar .mode button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--color-muted);
+}
+.goal-bar .mode button[aria-checked='true'] {
+  background: var(--color-surface);
+  color: var(--color-accent);
+  box-shadow: 0 1px 3px #203b3c22;
+}
+.goal-bar .mode .live[aria-checked='true'] {
+  background: #b0431e;
+  color: white;
+}
+.goal-bar .mic {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+}
+.goal-bar .mic svg {
+  width: 20px;
+  height: 20px;
+}
+.goal-bar .mic:hover,
+.goal-bar .mic[aria-pressed='true'] {
+  color: var(--rust);
+  background: #fbeee8;
+}
+.goal-bar .primary {
+  height: 48px;
+}
+.goal-bar .mode + .primary {
+  margin-left: auto;
+}
+.goal-bar .go-live {
+  background: #b0431e;
+}
+.goal-bar .go-live:hover {
+  background: #9a3918;
+}
+.mode-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  color: var(--color-muted);
+  background: var(--color-bg);
+}
+.mode-note.is-live {
+  color: #7a2f13;
+  background: #fbe9e0;
+  font-weight: 600;
+}
+.mode-note svg {
+  flex: none;
+}
+@media (max-width: 620px) {
+  .goal-bar {
+    flex-wrap: wrap;
+  }
+  .goal-bar .primary {
+    width: 100%;
+  }
+  .goal-box textarea {
+    font-size: 17px;
+  }
+}
+.skill-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: var(--color-muted);
+}
+.skill-crumb button {
+  font-weight: 600;
+  color: var(--color-accent);
+}
+.skill-crumb button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.skill-crumb strong {
+  color: var(--color-text);
+  font-weight: 620;
+}

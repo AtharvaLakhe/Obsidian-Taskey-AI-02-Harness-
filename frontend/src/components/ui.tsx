@@ -1,4 +1,4 @@
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cx } from '../lib/format'
@@ -235,4 +235,58 @@ export function ConfidenceTag({ confidence }: { confidence: string }) {
   if (confidence === 'estimated') return <Pill tone="warning">Estimated</Pill>
   if (confidence === 'conditional') return <Pill tone="warning">Conditional</Pill>
   return <Pill tone="error">Unknown</Pill>
+}
+
+/* ---------------------------------------------------------------- modal */
+
+/** Centered sheet over a blurred backdrop. Escape and backdrop click close it. */
+export function Modal({
+  open,
+  onClose,
+  label,
+  children,
+  className,
+}: {
+  open: boolean
+  onClose: () => void
+  label: string
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[95] flex items-start justify-center overflow-y-auto bg-[#0e2528]/45 px-4 py-[6vh] backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onClose()
+          }}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={label}
+            initial={{ y: 18, scale: 0.985 }}
+            animate={{ y: 0, scale: 1 }}
+            exit={{ y: 12, scale: 0.985 }}
+            transition={{ duration: 0.3, ease: [0.3, 0, 0, 1] }}
+            className={cx(
+              'relative w-full max-w-[620px] rounded-3xl border border-line bg-surface shadow-float',
+              className,
+            )}
+          >
+            {children}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
 }

@@ -1,4 +1,4 @@
-"""Hotel selection tests use fictional listings and no network or wallet debits."""
+"""Hotel selection tests use fictional listings and no network."""
 import sys
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -144,16 +144,3 @@ Rs. 4,000"""
         with self.assertRaises(ValueError):
             await service.approve(task, "Centre")
 
-    async def test_increased_provider_price_respects_cap(self):
-        from main import confirm_price, orchestrator
-        task = Task("price", "Nagpur")
-        task.requirements = Requirements(budget_total=5000)
-        task.hotels = [hotel("Stay", 4500)]
-        task.hotels[0].effective_total = 4800
-        task.state = WorkflowState.WAITING_FOR_USER
-        task.approved_hotel_id = "Stay"
-        task.checkout = {"boundary_reached": True, "quoted_price": 4800}
-        with patch.dict(orchestrator.tasks, {task.id: task}), self.assertRaises(HTTPException) as err:
-            await confirm_price(task.id)
-        self.assertEqual(err.exception.status_code, 409)
-        self.assertNotIn("price_confirmed_by_user", task.checkout)

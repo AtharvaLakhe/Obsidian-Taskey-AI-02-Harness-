@@ -118,12 +118,7 @@ class ComparisonTests(unittest.IsolatedAsyncioTestCase):
             return page(DETAIL + offer() + offer("Booking.com", "https://www.booking.com/hotel", "₹5,400"))
 
         task.olostep.scrape = scrape
-        def issue(quotes):
-            for quote_data in quotes:
-                quote_data["id"] = "fixture"
-
-        with patch("services.wallet.issue", side_effect=issue):
-            await Orchestrator().run_understanding(task, REQ.model_copy(update=dict(budget_total=5000)))
+        await Orchestrator().run_understanding(task, REQ.model_copy(update=dict(budget_total=5000)))
         return task
 
     async def test_comparison_alone_cannot_auto_pay_or_open_checkout(self):
@@ -139,8 +134,10 @@ class ComparisonTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_listing_preserves_terms_when_grouped_or_comparison_fails(self):
         for comparison in (True, False):
             task = await self.run_search(True, comparison)
-            self.assertEqual(task.state, WorkflowState.WALLET_READY, task.error)
-            self.assertEqual(task.checkout["best_offer"], "fixture")
+            # Auto-book now hands a direct top pick to real checkout (main._then_autobook);
+            # the pipeline itself always ends waiting for approval.
+            self.assertEqual(task.state, WorkflowState.WAITING_FOR_APPROVAL, task.error)
+            self.assertFalse(task.recommendations["best_overall"].comparison_only)
             self.assertEqual(len(task.hotels), 1)
             hotel = task.hotels[0]
             self.assertFalse(hotel.comparison_only)

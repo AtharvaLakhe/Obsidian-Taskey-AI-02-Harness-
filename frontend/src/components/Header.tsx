@@ -1,8 +1,8 @@
-import { WalletButton } from './Wallet'
 import { KeyForm } from './KeySetup'
+import { closeTrip, openProfile, useRuns } from '../stores/useRuns'
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Heart, History, Activity, Check, Cpu, Radio, Settings, X } from 'lucide-react'
+import { Heart, History, Activity, Check, Cpu, LockKeyhole, Plane, Radio, Settings, Target, UserRound, X } from 'lucide-react'
 import { TaskeyWordmark } from './TaskeyMark'
 import { Button, SectionLabel } from './ui'
 import { useTaskey } from '../stores/useTaskey'
@@ -53,6 +53,55 @@ export function RecordedDataBanner() {
   )
 }
 
+/** Settings entry for the traveller profile used to fill booking forms. */
+function TravellerRow({ onClose }: { onClose: () => void }) {
+  const profileOpen = useRuns((s) => s.profileOpen)
+  const [status, setStatus] = useState<'loading' | 'set' | 'unset' | 'unavailable'>('loading')
+  const [name, setName] = useState('')
+  useEffect(() => {
+    if (profileOpen) return
+    let alive = true
+    api
+      .profile()
+      .then((r) => {
+        if (!alive) return
+        setStatus(r.configured ? 'set' : 'unset')
+        setName(r.profile ? `${r.profile.first_name} ${r.profile.last_name}`.trim() : '')
+      })
+      .catch(() => alive && setStatus('unavailable'))
+    return () => {
+      alive = false
+    }
+  }, [profileOpen])
+  return (
+    <div>
+      <SectionLabel className="mb-2">Traveller profile</SectionLabel>
+      <button
+        disabled={status === 'unavailable'}
+        onClick={() => {
+          openProfile('settings')
+          onClose()
+        }}
+        className="flex w-full items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-left transition-colors hover:border-accent disabled:opacity-60"
+      >
+        <UserRound size={16} className="shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-text">
+            {status === 'set' ? name || 'Profile saved' : status === 'loading' ? 'Checking…' : status === 'unset' ? 'Add your details' : 'Not available on this backend'}
+          </span>
+          <span className="block text-[11px] text-muted">
+            {status === 'set' ? 'Used to fill booking forms · Edit' : 'Needed before Taskey can book'}
+          </span>
+        </span>
+      </button>
+      <p className="mt-2 flex gap-1.5 text-[10.5px] leading-relaxed text-muted">
+        <LockKeyhole size={11} className="mt-[2px] shrink-0" />
+        Encrypted on this PC. Never card, UPI or bank details.
+      </p>
+    </div>
+  )
+}
+
 function SettingsPopover({ onClose, children }: { children: ReactNode; onClose: () => void }) {
   const health = useTaskey((s) => s.health)
   const dataMode = useTaskey((s) => s.dataMode)
@@ -92,6 +141,10 @@ function SettingsPopover({ onClose, children }: { children: ReactNode; onClose: 
         <Row label="SDK" value={health?.runtime.sdk_version ? `dsh ${health.runtime.sdk_version}` : '—'} />
         <Row label="Olostep" value={health?.olostep.configured ? 'Configured' : 'Not configured'} />
       </div>
+
+      <div className="my-4 h-px bg-line" />
+
+      <TravellerRow onClose={onClose} />
 
       <div className="my-4 h-px bg-line" />
 
@@ -180,12 +233,15 @@ function Software({ release, check, message }: { release?: Release; check: () =>
 }
 
 export function Header({ library, onLibrary }: Library) {
-  const { taskId, agents, trayOpen, setTrayOpen, health, reset } = useTaskey()
+  const { taskId, agents, trayOpen, setTrayOpen, health, reset, screen, setScreen } = useTaskey()
+  const goalLive = useRuns((s) => (s.goal && ['starting', 'running', 'needs_confirmation'].includes(s.goal.state) ? 1 : 0))
+  const tripRunning = useRuns((s) => s.trip?.agents.filter((a) => a.status === 'running').length ?? 0)
   const [settings, setSettings] = useState(false)
   const [release, setRelease] = useState<Release>()
   const [message, setMessage] = useState('')
   const menu = useRef<HTMLDivElement>(null)
-  const running = agents.filter((a) => a.status === 'running').length
+  const taskRunning = agents.filter((a) => a.status === 'running').length
+  const running = taskRunning + tripRunning + goalLive
   const check = useCallback(async () => {
     setMessage('Checking…')
     try {
@@ -215,22 +271,35 @@ export function Header({ library, onLibrary }: Library) {
       document.removeEventListener('keydown', escape)
     }
   }, [])
-  function home() {
-    if (taskId && running && !confirm('Leave this search and stop the current task?')) return
+  /** Leave the current travel run (if any) for the harness home or the Travel skill. */
+  function leave(to: 'home' | 'travel') {
+    if (taskId && taskRunning && !confirm('Leave this search and stop the current task?')) return
     if (taskId) void api.stop(taskId).catch(() => {})
     sessionStorage.removeItem('taskey.task_id')
+    closeTrip()
     reset()
     onLibrary(null)
+    if (to !== 'home') setScreen(to)
     window.dispatchEvent(new Event('taskey-home'))
   }
+  const home = () => leave('home')
   return (
     <header className="mast relative z-50">
       <button aria-label="Taskey home" onClick={home}>
         <TaskeyWordmark />
       </button>
       <nav>
-        {taskId ? (
-          <button onClick={home}>New search</button>
+        {screen !== 'home' && (
+          <button onClick={home} title="Back to goals">
+            <Target />
+            <span>Goals</span>
+          </button>
+        )}
+        {screen !== 'travel' ? (
+          <button onClick={() => leave('travel')} title="Travel skill">
+            <Plane />
+            <span>Travel</span>
+          </button>
         ) : (
           <>
             <button
@@ -251,7 +320,6 @@ export function Header({ library, onLibrary }: Library) {
             </button>
           </>
         )}
-        <WalletButton />
         <button title="Activity" aria-pressed={trayOpen} onClick={() => setTrayOpen(!trayOpen)}>
           <Activity />
           <span>Activity {running || ''}</span>

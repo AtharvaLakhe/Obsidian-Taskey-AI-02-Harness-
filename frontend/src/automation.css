@@ -15,13 +15,6 @@
   font-weight: 400;
   font-style: normal;
 }
-.mast .wallet-trigger {
-  border-radius: 24px;
-  padding-inline: 14px;
-  background: #e2efeb;
-  color: #195953;
-  font-variant-numeric: tabular-nums;
-}
 .setup {
   display: grid;
   place-items: center;
@@ -40,20 +33,17 @@
   background: var(--color-surface);
   box-shadow: 0 28px 100px #102d323b;
 }
-.setup h2,
-.wallet h2 {
+.setup h2 {
   font-size: clamp(28px, 3vw, 38px);
   line-height: 1.2;
   margin-block: 12px;
 }
-.setup p,
-.wallet-sub {
+.setup p {
   font-size: 14px;
   color: #4d6361;
   line-height: 1.6;
 }
 .setup a,
-.wallet-back,
 .byline a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -71,8 +61,7 @@
   margin-top: 26px;
   font-size: 14px;
 }
-.key-form input,
-.wallet input {
+.key-form input {
   display: block;
   width: 100%;
   border-radius: 10px;
@@ -82,8 +71,7 @@
   color: #133e3c;
   margin-top: 7px;
 }
-.key-form .primary,
-.wallet .primary {
+.key-form .primary {
   width: 100%;
   height: 45px;
   font-size: 14px;
@@ -130,12 +118,7 @@
 }
 .auto-line,
 .auto-line label,
-.auto-status,
-.wallet-bar,
-.wallet-bar span,
-.wallet form,
-.wallet-total,
-.invoice-row {
+.auto-status {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -180,9 +163,7 @@
 .auto-line input[type='checkbox']:checked:before {
   transform: translateX(15px);
 }
-.auto-status,
-.wallet-total,
-.wallet-bar {
+.auto-status {
   justify-content: space-between;
 }
 .auto-status {
@@ -194,110 +175,11 @@
   font-weight: 600;
   padding: 14px 18px;
 }
-.wallet-book {
-  font-size: 13px;
-  font-weight: 620;
-  padding: 10px 16px;
-  background: #124e4b;
-  color: white;
-  border-radius: 12px;
-  white-space: nowrap;
-}
-.wallet-book:hover {
-  background: #156760;
-}
-.wallet {
-  position: fixed;
-  margin: auto;
-  max-height: 90dvh;
-  width: min(92vw, 480px);
-  padding: clamp(20px, 3vw, 34px);
-  background: var(--color-surface);
-  border-radius: 24px;
-  color: var(--ink);
-  font-size: 14px;
-  box-shadow: 0 30px 120px #0b222533;
-  overflow-wrap: anywhere;
-}
-.wallet::backdrop {
-  background: #0e252866;
-  backdrop-filter: blur(6px);
-}
-.wallet-bar,
-.wallet h3 {
-  font-size: 16px;
-  font-weight: 620;
-}
-.wallet-sub {
-  font-size: 13px;
-  margin-block: 10px;
-}
-.wallet-balance,
-.wallet article {
-  padding: 23px;
-  background: #e4f0eb;
-  border-radius: 17px;
-  margin-top: 20px;
-}
-.wallet-balance {
-  background: #124e4b;
-  color: white;
-}
-.wallet-balance h2 {
-  margin-bottom: 0;
-  font-variant-numeric: tabular-nums;
-}
-.wallet form {
-  margin: 15px 0 26px;
-}
-.wallet input {
-  min-width: 0;
-  margin-top: 0;
-}
-.wallet article strong {
-  display: block;
-  margin-block: 22px 6px;
-  font-size: 17px;
-}
-.wallet article .primary {
-  margin-top: 18px;
-}
-.wallet-total {
-  border-top: 1px dashed #a0b8ae;
-  padding-top: 13px;
-  margin: 12px 0;
-  font-size: 21px;
-}
-.wallet-back {
-  width: 100%;
-  font-size: 13px;
-  margin-top: 16px;
-}
-.invoice-row {
-  width: 100%;
-  text-align: left;
-  padding: 14px 0;
-  border-bottom: 1px solid #dbe4df;
-}
-.invoice-row span {
-  flex: 1;
-  min-width: 0;
-}
-.invoice-row small {
-  display: block;
-  color: #4d6361;
-}
-.wallet-error {
-  color: #953b20;
-  padding: 12px;
-  background: #faefe6;
-  border-radius: 10px;
-}
 .byline {
   flex-wrap: wrap;
 }
 @media (max-width: 980px) {
-  .mast nav > button:not(.wallet-trigger) span {
+  .mast nav > button span {
     display: none;
   }
   .mast nav {
@@ -305,10 +187,6 @@
   }
 }
 @media (max-width: 620px) {
-  .mast .wallet-trigger {
-    padding-inline: 6px;
-    background: transparent;
-  }
   .mast nav {
     gap: 12px;
   }
@@ -335,18 +213,15 @@
     left: auto;
     right: 0;
   }
-  .result:has(.wallet-book) {
+  .result {
     flex-wrap: wrap;
   }
-  .result:has(.wallet-book) .row-copy {
+  .result .row-copy {
     flex-basis: 100%;
   }
   .auto-status {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .wallet-book {
-    padding: 8px 12px;
   }
 }
 @media (max-width: 420px) {

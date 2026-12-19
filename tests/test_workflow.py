@@ -18,11 +18,41 @@ if (ROOT / ".cache/playwright").is_dir():
     os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / ".cache/playwright"))
 
 import main
+from automation import browser
 from automation.browser import CheckoutPreparer
+from services.profile import Profile
 from schemas.models import Hotel, Requirements, VerificationResult, WorkflowState as State
 from services.events import bus
 from services.olostep import FETCHED_AT_KEY
 from workflows.orchestrator import orchestrator, runtime
+
+
+PROFILE = Profile(first_name="Asha", last_name="Rao", email="asha.rao@example.com",
+                  phone_country_code="+91", phone="9876543210")
+FILLER = "Rooms, prices and house rules for this stay. " * 30
+LISTING_HTML = (
+    "<p>" + FILLER + "</p><form method=post action='https://secure.booking.com/book.html'>"
+    "<table><tr><td>Deluxe Double Room</td><td><select name='nr_rooms_1'>"
+    "<option value=0>0</option><option value=1>1</option></select></td></tr></table>"
+    "<button class='hp_rt_input' type=submit>RESERVE_LABEL</button></form>"
+)
+DETAILS_HTML = (
+    "<p>" + "Enter your details. " * 40 + "</p>"
+    "<form method=post action='https://secure.booking.com/book.html'>"
+    "<input name=firstname autocomplete=given-name><input name=lastname autocomplete=family-name>"
+    "<input name=email type=email autocomplete=email>"
+    "<select name=countryCode autocomplete=tel-country-code><option value=''>Select</option>"
+    "<option value='in'>India +91</option><option value='id'>Indonesia +62</option></select>"
+    "<input name=phoneNumber autocomplete=tel-national>"
+    "<input name=cardnumber autocomplete=cc-number>"
+    "<button type=submit>NEXT_LABEL</button></form>"
+)
+PAYMENT_HTML = (
+    "<p>" + "Final step. How do you want to pay? Card number and expiry. " * 20 + "</p>"
+    "<input name=card autocomplete=cc-number>"
+    "<form method=post action='https://secure.booking.com/confirm.html'>"
+    "<button type=submit>COMMIT_LABEL</button></form>"
+)
 
 
 def offer(key="a", price=12000):
@@ -49,12 +79,13 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, HEADLESS_BROWSER="1"))
         cache = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("automation.browser.SHOTS_DIR", cache / "shots"))
-        self.enterContext(patch("services.wallet.CACHE", cache))
+        self.enterContext(patch("services.profile.load", return_value=PROFILE))
 
     async def asyncTearDown(self):
         if self.task.worker and not self.task.worker.done():
             await orchestrator.stop(self.task)
         orchestrator.tasks.pop(self.task.id, None)
+        await browser.sessions.close_all()
 
     def shortlist(self):
         self.task.state = State.WAITING_FOR_APPROVAL
@@ -111,7 +142,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         for action, body in [
             ("pause", None), ("resume", None), ("clarify", {"guests": 3}),
             ("preference", {"optimization": "balanced"}), ("approve", {"hotel_id": "a"}),
-            ("reject", None), ("confirm-price", None),
+            ("reject", None),
         ]:
             await self.post(action, body, 409)
         self.assertEqual(self.task.state, State.CANCELLED)
@@ -257,57 +288,57 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.events("checkout_ready"))
         self.assertEqual((await self.client.get(self.url + "/summary.html")).status_code, 409)
 
-    async def test_invalid_quotes_or_no_boundary_never_complete_checkout(self):
-        for price, boundary in [(None, True), (0, True), (-5, True), (12000, False)]:
-            with self.subTest(price=price, boundary=boundary):
+    async def test_unfinished_checkout_never_reaches_ready(self):
+        for state in ("needs_user", "failed"):
+            with self.subTest(state=state):
                 self.shortlist()
 
                 async def incomplete(preparer, **kwargs):
-                    if boundary:
-                        preparer.guard.evaluate_page("Reserve")
-                        preparer.guard.confirm_visible_control(["Reserve"])
-                    preparer.quoted_price = price
-                    preparer.price_changed = True
-                    return preparer._result()
+                    if state == "needs_user":
+                        return preparer._result(needs_user="login required")
+                    return preparer._result(error="browser crashed")
 
                 with patch.object(CheckoutPreparer, "run", incomplete):
                     await self.post("approve", {"hotel_id": "a"})
                     await self.task.worker
-                self.assertEqual(self.task.state, State.WAITING_FOR_USER)
-                self.assertTrue(self.task.checkout["needs_manual_takeover"])
-                await self.post("confirm-price", status=409)
+                self.assertNotEqual(self.task.state, State.CHECKOUT_READY)
                 self.assertFalse(self.events("checkout_ready"))
 
-    async def test_price_confirmation_requires_genuine_change(self):
+    async def test_no_profile_means_no_checkout(self):
         self.shortlist()
-        self.task.state = State.WAITING_FOR_USER
-        self.task.approved_hotel_id = "a"
-        preparer = CheckoutPreparer(self.task.hotels[0], self.task.requirements, AsyncMock())
-        self.task.guard = preparer.guard
-        preparer.guard.evaluate_page("Reserve")
-        preparer.guard.confirm_visible_control(["Reserve"])
-        preparer.quoted_price = 12000
-        self.task.checkout = preparer._result()
-        await self.post("confirm-price", status=409)
-        self.assertFalse(self.events("checkout_ready"))
+        with patch("services.profile.load", return_value=None):
+            res = await self.client.post(f"{self.url}/approve", json={"hotel_id": "a"})
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(res.json()["detail"], "profile_required")
+        self.assertIsNone(self.task.approved_hotel_id)
+        self.assertFalse(self.events("approval_received"))
 
-    async def browser_fixture(self, markup, *, hold=False):
-        """Use real isolated Chromium with every request fulfilled locally."""
+    async def booking_fixture(self, *, reserve="I'll reserve", next_label="Next: Final details",
+                              commit="Complete booking", listing_extra="", hold=False):
+        """Real headless Chromium against a local three-step replica of Booking.com.
+        Every request is answered here; nothing reaches the internet."""
         self.shortlist()
-        self.loaded = asyncio.Event()
-        self.submissions = []
+        self.posts, self.committed, self.loaded = [], [], asyncio.Event()
+        pages = [DETAILS_HTML.replace("NEXT_LABEL", next_label),
+                 PAYMENT_HTML.replace("COMMIT_LABEL", commit)]
 
         async def load(page, url):
             self.page = page
 
             async def route(request_route):
-                request = request_route.request
-                if request.method != "GET" or request.url != url:
-                    self.submissions.append(request.url)
-                    await request_route.abort()
+                req = request_route.request
+                if req.method == "GET" and req.url == url:
+                    body = LISTING_HTML.replace("RESERVE_LABEL", reserve) + listing_extra
+                elif (req.method == "POST" and pages
+                      and req.url.startswith("https://secure.booking.com/book.html")):
+                    self.posts.append(req.post_data or "")
+                    body = pages.pop(0)
                 else:
-                    await request_route.fulfill(status=200, content_type="text/html",
-                                                body="<meta charset=utf-8>" + markup)
+                    self.committed.append(f"{req.method} {req.url}")
+                    await request_route.abort()
+                    return
+                await request_route.fulfill(status=200, content_type="text/html",
+                                            body="<meta charset=utf-8>" + body)
 
             await page.context.route("**/*", route)
             await page.goto(url, wait_until="domcontentloaded")
@@ -318,56 +349,65 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(CheckoutPreparer, "_load", staticmethod(load)))
         await self.post("approve", {"hotel_id": "a"})
         if hold:
-            await asyncio.wait_for(self.loaded.wait(), timeout=15)
+            await asyncio.wait_for(self.loaded.wait(), timeout=20)
         else:
-            await asyncio.wait_for(self.task.worker, timeout=15)
-            self.assertIsNone(self.task.error)
-            self.assertTrue(self.page.is_closed())
-        self.assertEqual(self.submissions, [])
+            await asyncio.wait_for(self.task.worker, timeout=60)
 
-    async def test_chromium_stops_at_same_price_without_submitting(self):
-        await self.browser_fixture(
-            "<p>Total: INR 12,000</p><form method=post><button>Reserve</button></form>"
-        )
+    async def test_chromium_reaches_payment_page_and_submits_nothing_binding(self):
+        await self.booking_fixture()
+        co = self.task.checkout
+        self.assertEqual(co["state"], "at_payment", co.get("message"))
         self.assertEqual(self.task.state, State.CHECKOUT_READY)
-        self.assertEqual(self.task.checkpoints[7].status, "done")
+        self.assertTrue(self.task.guard.at_payment)
+        self.assertEqual(len(self.posts), 2, "room selection and guest details only")
+        self.assertIn("firstname=Asha", self.posts[1])
+        self.assertIn("email=asha.rao%40example.com", self.posts[1])
+        self.assertIn("phoneNumber=9876543210", self.posts[1])
+        self.assertIn("countryCode=in", self.posts[1])
+        self.assertIn("cardnumber=&", self.posts[1] + "&", "planted card field must stay empty")
+        self.assertEqual(self.committed, [], "Complete booking must never be submitted")
+        self.assertEqual(await self.page.locator("input[name=card]").input_value(), "")
+        self.assertFalse(self.page.is_closed(), "the payment window stays open for the traveller")
+        self.assertFalse(co["payment_submitted"])
+        self.assertFalse(co["reservation_created"])
         self.assertEqual(len(self.events("checkout_ready")), 1)
         self.assertEqual((await self.client.get(self.url + "/summary.html")).status_code, 200)
 
-    async def test_chromium_changed_price_waits_for_explicit_confirmation(self):
-        await self.browser_fixture("<p>Stay total: Rs. 12,301</p><button>Reserve</button>")
+    async def test_chromium_changed_reserve_button_submits_nothing(self):
+        await self.booking_fixture(reserve="Book now")
         self.assertEqual(self.task.state, State.WAITING_FOR_USER)
+        self.assertTrue(self.task.checkout["needs_manual_takeover"])
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.committed, [])
+
+    async def test_chromium_site_that_books_on_the_details_step_is_not_submitted(self):
+        # Some sites put the binding button straight after the guest form.
+        await self.booking_fixture(next_label="Complete booking")
+        self.assertEqual(self.task.state, State.WAITING_FOR_USER)
+        self.assertEqual(len(self.posts), 1, "only the non-binding room selection")
+        self.assertEqual(self.committed, [])
+        self.assertIn("given-name", self.task.checkout["filled_fields"])
+
+    async def test_chromium_payment_page_without_evidence_is_not_claimed(self):
+        await self.booking_fixture(commit="Back")
+        self.assertEqual(self.task.state, State.WAITING_FOR_USER)
+        self.assertFalse(self.task.guard.at_payment)
         self.assertFalse(self.events("checkout_ready"))
-        self.assertEqual(self.task.checkout["quoted_price"], 12301)
-        await self.post("confirm-price")
-        self.assertEqual(self.task.state, State.CHECKOUT_READY)
-        await self.post("confirm-price", status=409)
-        self.assertEqual(len(self.events("checkout_ready")), 1)
 
-    async def test_chromium_ambiguous_prices_require_manual_review(self):
-        await self.browser_fixture(
-            "<p>Total: INR 12,000</p><p>Total: INR 13,000</p><button>Reserve</button>"
-        )
-        self.assertTrue(self.task.checkout["needs_manual_takeover"])
-        await self.post("confirm-price", status=409)
-
-    async def test_chromium_text_without_control_cannot_claim_readiness(self):
-        await self.browser_fixture("<p>Reserve your stay</p><p>Total: INR 12,000</p>")
+    async def test_chromium_captcha_hands_over_without_acting(self):
+        await self.booking_fixture(listing_extra="<p>Please verify you are human</p>")
         self.assertEqual(self.task.state, State.WAITING_FOR_USER)
-        self.assertTrue(self.task.checkout["needs_manual_takeover"])
-        self.assertFalse(self.events("commitment_boundary_detected"))
-
-    async def test_chromium_no_boundary_and_no_price_require_manual_review(self):
-        await self.browser_fixture("<p>" + "Details " * 80 + "</p><p>Total: INR 12,000</p>")
-        self.assertEqual(self.task.state, State.WAITING_FOR_USER)
-        self.assertTrue(self.task.checkout["needs_manual_takeover"])
-        self.assertFalse(self.task.guard.control_confirmed)
-        await self.post("confirm-price", status=409)
+        self.assertIn("human", self.task.checkout["message"])
+        self.assertEqual(self.posts, [])
 
     async def test_chromium_emergency_stop_closes_active_context(self):
-        await self.browser_fixture("<button>Reserve</button>", hold=True)
+        await self.booking_fixture(hold=True)
         self.assertFalse(self.page.is_closed())
         await self.post("stop")
+        for _ in range(100):
+            if self.page.is_closed():
+                break
+            await asyncio.sleep(0.05)
         self.assertTrue(self.page.is_closed())
         self.assertTrue(self.task.guard.emergency_stopped)
         self.assertEqual(self.task.state, State.CANCELLED)
@@ -462,9 +502,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(CheckoutPreparer, "run", hold):
             page = await self.open_ui()
             await page.get_by_role("button", name="Review stay").click()
-            await page.get_by_role("button", name="Preview provider page").click()
-            await asyncio.wait_for(started.wait(), 2)
-            await page.get_by_role("heading", name="Opening the provider page").wait_for()
+            await page.get_by_role("button", name="Book on Booking.com").click()
+            await asyncio.wait_for(started.wait(), 5)
+            await page.get_by_text("Filling the form").first.wait_for()
             self.assertFalse(await page.get_by_text("Download Summary").count())
             await page.get_by_role("button", name="Agent Tray").click()
             await page.get_by_role("button", name="Stop", exact=True).click()

@@ -1,0 +1,140 @@
+"""Desktop harness: freefall's step stream, the confirmation relay and stopping.
+
+Uses tests/fake_freefall.py instead of freefall, so nothing touches the real
+keyboard, mouse or screen.
+"""
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from fastapi import HTTPException  # noqa: E402
+
+from harness import desktop  # noqa: E402
+from services.events import bus  # noqa: E402
+
+FAKE = [sys.executable, str(ROOT / "tests" / "fake_freefall.py")]
+
+
+class DesktopTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(patch.object(desktop, "freefall_command", lambda: FAKE))
+        self.enterContext(patch.object(desktop, "ensure_config", lambda: None))
+        self.enterContext(patch.object(desktop, "_active", None))
+        desktop.RUNS.clear()
+
+    async def asyncTearDown(self):
+        for run in list(desktop.RUNS.values()):
+            await asyncio.to_thread(desktop.stop, run)
+
+    async def wait(self, run, *states, timeout=15):
+        for _ in range(int(timeout / 0.05)):
+            if run.state in states:
+                return
+            await asyncio.sleep(0.05)
+        self.fail(f"state stayed {run.state!r}, wanted {states}")
+
+    def events(self, run, name):
+        return [e for e in bus.history(run.goal_id) if e.event_type == name]
+
+    async def test_dry_run_steps_and_model_claim(self):
+        run = desktop.start("open notepad", "dry-run")
+        await self.wait(run, "done", "failed")
+        self.assertEqual(run.state, "done")
+        self.assertEqual([s.command for s in run.steps], ["press win", 'done "finished"'])
+        self.assertFalse(any(s.posted for s in run.steps), "dry-run must never report posted input")
+        self.assertEqual(run.result, "finished")
+        await asyncio.sleep(0.1)
+        done = self.events(run, "goal_done")
+        self.assertEqual(len(done), 1)
+        self.assertIn("Dry run - nothing was done. Taskey reports: finished", done[0].message)
+
+    async def test_confirmation_is_relayed_and_approved_only_by_the_user(self):
+        run = desktop.start("confirm send", "live")
+        await self.wait(run, "needs_confirmation")
+        self.assertEqual(run.confirmation["action"], 'type "hi\\n"')
+        self.assertEqual(run.confirmation["reason"], "multiline text presses Return")
+        # Taskey must not answer on its own: it stays waiting.
+        await asyncio.sleep(0.5)
+        self.assertEqual(run.state, "needs_confirmation")
+        desktop.answer(run, True)
+        await self.wait(run, "done", "failed")
+        self.assertEqual(run.state, "done")
+        typed = next(s for s in run.steps if s.command.startswith("type"))
+        self.assertTrue(typed.posted)
+        self.assertEqual(typed.gate, "confirm")
+        await asyncio.sleep(0.1)
+        self.assertEqual(len(self.events(run, "goal_confirmation_required")), 1)
+        self.assertTrue(self.events(run, "goal_confirmation_answered")[0].data["approved"])
+
+    async def test_denied_confirmation_sends_nothing(self):
+        run = desktop.start("confirm send", "live")
+        await self.wait(run, "needs_confirmation")
+        desktop.answer(run, False)
+        await self.wait(run, "done", "failed")
+        self.assertEqual(run.state, "failed")
+        typed = next(s for s in run.steps if s.command.startswith("type"))
+        self.assertFalse(typed.posted)
+        self.assertEqual(typed.outcome, "denied")
+
+    async def test_answering_when_nothing_is_pending_is_refused(self):
+        run = desktop.start("open notepad", "dry-run")
+        await self.wait(run, "done", "failed")
+        with self.assertRaises(HTTPException) as err:
+            desktop.answer(run, True)
+        self.assertEqual(err.exception.status_code, 409)
+
+    async def test_one_goal_at_a_time(self):
+        run = desktop.start("hang here", "live")
+        await self.wait(run, "needs_confirmation")
+        with self.assertRaises(HTTPException) as err:
+            desktop.start("second goal", "dry-run")
+        self.assertEqual(err.exception.status_code, 409)
+
+    async def test_stop_ends_the_run_and_declines_the_pending_question(self):
+        run = desktop.start("hang here", "live")
+        await self.wait(run, "needs_confirmation")
+        await asyncio.to_thread(desktop.stop, run)
+        await self.wait(run, "stopped")
+        self.assertIsNone(run.confirmation)
+        for _ in range(100):
+            if run.process.poll() is not None:
+                break
+            await asyncio.sleep(0.05)
+        self.assertIsNotNone(run.process.poll(), "freefall process must exit on stop")
+        typed = next(s for s in run.steps if s.command.startswith("type"))
+        self.assertFalse(typed.posted)
+
+    async def test_unverified_result_is_not_reported_as_done(self):
+        run = desktop.start("unverified email", "live")
+        await self.wait(run, "done", "failed")
+        self.assertEqual(run.state, "failed")
+        self.assertEqual(run.result_status, "unverified")
+        self.assertEqual(run.result, "email sent")
+        self.assertIn("screen did not change", run.error)
+
+    async def test_live_mode_passes_explicit_consent_flags_only_when_asked(self):
+        captured = []
+        real = desktop.subprocess.Popen
+
+        def spy(args, **kwargs):
+            captured.append(args)
+            return real(args, **kwargs)
+
+        with patch.object(desktop.subprocess, "Popen", spy):
+            run = desktop.start("open notepad", "dry-run")
+            await self.wait(run, "done", "failed")
+            run = desktop.start("open notepad", "live")
+            await self.wait(run, "done", "failed")
+        self.assertNotIn("--live", captured[0])
+        self.assertIn("--live", captured[1])
+        self.assertIn("--yes-live", captured[1])
+        self.assertNotIn("--no-confirm", captured[1])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
