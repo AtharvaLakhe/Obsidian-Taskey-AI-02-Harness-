@@ -74,7 +74,7 @@ const notes = {
     'Route timetables from ixigo for Indian Railways. Check running days, fares and seats with the provider.',
   Restaurants:
     'Google Maps listings. Check table availability for your party and time on OpenTable or with the restaurant.',
-  Hotels: 'Check the latest room rates and availability on Booking.com.',
+  Hotels: 'Compare Booking.com listings with rates from selected sites on Google Hotels.',
 }
 function dayAfter(days = 0, from?: string) {
   const d = from ? new Date(from + 'T12:00:00') : new Date()
@@ -517,7 +517,7 @@ export function HomeScreen({
                   <span>
                     {auto
                       ? (ask || hotel
-                          ? 'Top eligible stay'
+                          ? 'Direct Booking.com top pick only'
                           : dining
                             ? 'Highest rated listing'
                             : category === 'Trains'
@@ -528,6 +528,12 @@ export function HomeScreen({
                   </span>
                 </div>
               </div>
+              {(ask || hotel) && (
+                <p className="mt-3 text-sm text-muted">
+                  Booking.com and Google Hotels · Up to 5 Olostep requests per search.
+                  Comparison rates require manual review.
+                </p>
+              )}
               {(error || lastError) && (
                 <p className="text-error mt-3 text-sm" role="alert">
                   {error || lastError}

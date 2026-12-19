@@ -1,7 +1,7 @@
 import { HotelAutomation } from '../components/Wallet'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { BedDouble, ChevronDown, Hotel as HotelIcon, Lightbulb, Map as MapIcon, Sliders } from 'lucide-react'
+import { BedDouble, ChevronDown, ExternalLink, Hotel as HotelIcon, Lightbulb, Map as MapIcon, Sliders } from 'lucide-react'
 import { Button, EmptyState, Panel, Pill, SectionLabel, Shimmer } from '../components/ui'
 import {
   ChargeBreakdown,
@@ -30,10 +30,10 @@ function HeroCard({
   onSelect: () => void
 }) {
   const estimated = unconfirmedTotal(hotel)
+  const [photoFailed, setPhotoFailed] = useState(false)
   return (
-    <motion.button
+    <motion.div
       layout
-      onClick={onSelect}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: [0.3, 0, 0, 1] }}
@@ -45,9 +45,11 @@ function HeroCard({
       )}
     >
       <div className="relative h-40 w-full shrink-0 overflow-hidden bg-bg">
-        {hotel.image_url ? (
+        {hotel.image_url && !photoFailed ? (
           <img
             src={hotel.image_url}
+            onError={() => setPhotoFailed(true)}
+            referrerPolicy="no-referrer"
             alt=""
             loading="lazy"
             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -66,9 +68,12 @@ function HeroCard({
 
       <div className="flex w-full flex-1 flex-col gap-2.5 p-5">
         <div>
-          <div className="text-lg leading-snug font-semibold tracking-tight text-text">{hotel.name}</div>
+          <button type="button" onClick={onSelect} aria-pressed={picked}
+            className="text-left text-lg leading-snug font-semibold tracking-tight text-text after:absolute after:inset-0">
+            {hotel.name}
+          </button>
           <div className="mt-1 flex items-center gap-2 text-[13px] text-muted">
-            <span>{hotel.provider}</span>
+            <span>{hotel.provider}{hotel.comparison_only && ' via Google Hotels'}</span>
             {hotel.room_type && (
               <>
                 <span className="text-muted">·</span>
@@ -95,9 +100,9 @@ function HeroCard({
           )}
         </div>
 
-        <Provenance hotel={hotel} className="pt-1.5" />
+        <Provenance hotel={hotel} className="relative pt-1.5" />
       </div>
-    </motion.button>
+    </motion.div>
   )
 }
 
@@ -193,10 +198,10 @@ function Row({ hotel, picked, onSelect }: { hotel: Hotel; picked: boolean; onSel
 function CompareTable({ hotels, pickedId }: { hotels: Hotel[]; pickedId: string | null }) {
   const cur = hotels[0]?.currency ?? 'INR'
   const rows: { label: string; get: (h: Hotel) => string; tone?: 'warn' }[] = [
-    { label: 'Base fare', get: (h) => money(h.base_price, h.currency) },
+    { label: 'Listed price', get: (h) => money(h.base_price, h.currency) },
     {
       label: 'Mandatory charges',
-      get: (h) => money(splitCharges(h.charges).confirmedSum, h.currency),
+      get: (h) => h.comparison_only ? 'Included' : money(splitCharges(h.charges).confirmedSum, h.currency),
     },
     {
       label: 'Estimated / conditional',
@@ -282,6 +287,7 @@ export function ComparisonScreen() {
   const taskId = useTaskey((s) => s.taskId)
   const allHotels = useTaskey((s) => s.hotels)
   const hotels = allHotels.filter((h) => h.score != null)
+  const comparisons = hotels.filter((h) => h.comparison_url && h.site_rates?.length)
   const { budget_total: budget, city, min_stars, near_airport } = useTaskey((s) => s.requirements)
   const recommendations = useTaskey((s) => s.recommendations)
   const explanation = useTaskey((s) => s.explanation)
@@ -368,6 +374,12 @@ export function ComparisonScreen() {
                 ' including estimated local travel.'
               : 'Select a stay to review its price and compare alternatives.'}
           </p>
+          {stats.hotel_coverage && (
+            <p className="mt-2 text-sm text-muted">
+              {!!stats.rate_sites?.length && <strong className="text-text">Prices found on {stats.rate_sites.join(', ')}. </strong>}
+              {stats.hotel_coverage}
+            </p>
+          )}
         </div>
         {hotels.some((h) => h.lat != null && h.lon != null) && <Button variant="outline" size="sm" icon={MapIcon} onClick={() => setMapOpen(true)}>
           Map view
@@ -412,6 +424,39 @@ export function ComparisonScreen() {
             />
           ))}
         </div>
+      )}
+
+      {comparisons.length > 0 && (
+        <Panel className="mb-6 px-5 py-5">
+          <h3 className="text-lg font-semibold text-text">Compare booking sites</h3>
+          <p className="mt-1 text-sm text-muted">
+            Google Hotels totals include taxes and fees for all nights. Room types and refund policies
+            can differ. Check the final price and website address before paying.
+          </p>
+          <div className="mt-4 divide-y divide-line border-t border-line">
+            {comparisons.map((h) => (
+              <div key={h.id} className="flex flex-wrap items-center gap-4 py-4 last:pb-0">
+                <div className="min-w-44 flex-1">
+                  <h4 className="font-semibold text-text">{h.name}</h4>
+                  <a href={h.comparison_url!} target="_blank" rel="noopener noreferrer"
+                    className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+                    Review on Google Hotels <ExternalLink size={13} />
+                  </a>
+                </div>
+                <dl className="flex flex-wrap gap-x-6 gap-y-2">
+                  {h.site_rates?.map((rate, i) => (
+                    <div key={rate.provider}>
+                      <dt className="text-sm text-muted">{rate.provider}</dt>
+                      <dd className={cx('tabnum text-base font-semibold', i === 0 ? 'text-accent' : 'text-text')}>
+                        {money(rate.total, h.currency)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+        </Panel>
       )}
 
       {/* why */}

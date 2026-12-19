@@ -2,11 +2,15 @@
 
 [Download Taskey for Windows](https://taskey-travel.vercel.app) · [Artwork](docs/ARTWORK.md)
 
-Taskey 1.1.4 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
+Taskey 1.1.5 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
 
 ## Search and booking
 
 Hotel searches show up to three distinct recommendations. With a maximum total, Balanced favors guest reviews and hotel class among eligible stays. Cheapest still emphasizes price. Hotel class is the minimum published star classification, separate from the guest score out of five. A missing classification cannot satisfy a star filter.
+
+Taskey checks Booking.com directly and uses Google Hotels to compare full-stay prices from selected booking sites. A live search takes up to five Olostep requests, including up to three Google property pages. Results depend on the sites and rates available for the dates and guests. Google comparisons require one room and INR. Mandatory breakfast or cancellation terms require direct results.
+
+Taskey checks the provider label against an exact list of HTTPS hosts, skips unknown providers and opens Google Hotels for review. This cannot guarantee the legitimacy of a listing. Always check the final website, price and room terms. Different sites can quote different rooms. For matching property names, the direct listing keeps its own price and conditions. Comparison-only stays cannot trigger automated checkout or wallet payments.
 
 The airport option requires a reported or calculated distance of at most 5 km. Taskey uses provider coordinates when available and can look up up to six missing hotel locations through Nominatim per live search. Calculated distances are straight-line estimates. Unlocated stays without an airport distance are excluded. Airport travel estimates cover one arrival and one departure.
 
@@ -18,7 +22,7 @@ Auto-book selects a live match and simulates checkout. Each Windows profile star
 
 | Search | Selection | Wallet price |
 | --- | --- | --- |
-| Hotels | Highest ranked eligible Booking.com stay with a public INR price | Stay total with known charges, excluding local travel |
+| Hotels | Top pick when it is a direct Booking.com stay with a public INR price | Stay total with known charges, excluding local travel |
 | Flights | ixigo calendar fare for the requested day only | Starting price per traveller |
 | Trains | Shortest listed ixigo journey for the weekday | Starting route fare when available or simulated ₹750 per traveller |
 | Restaurants | Highest rated Google Maps match, using listing order for ties | Simulated ₹500 deposit per guest |

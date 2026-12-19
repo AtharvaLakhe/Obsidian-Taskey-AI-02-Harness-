@@ -73,10 +73,10 @@ export function Provenance({ hotel, className }: { hotel: Hotel; className?: str
         title={hotel.source_url}
       >
         <ExternalLink size={9.5} strokeWidth={2} />
-        {host(hotel.source_url)}
+        {hotel.comparison_only ? 'Review on Google Hotels' : host(hotel.source_url)}
       </a>
       {hotel.data_mode === 'recorded' && <Pill tone="warning">Recorded</Pill>}
-      {hotel.verification && (
+      {hotel.comparison_only ? <Pill tone="warning">Compare only</Pill> : hotel.verification && (
         <Pill tone={hotel.verification === 'VERIFIED' ? 'success' : 'warning'}>{hotel.verification}</Pill>
       )}
     </div>
@@ -115,14 +115,14 @@ export function ChargeBreakdown({ hotel }: { hotel: Hotel }) {
   return (
     <div className="space-y-3">
       <div>
-        <SectionLabel className="mb-2">Confirmed by the listing</SectionLabel>
+        <SectionLabel className="mb-2">{hotel.comparison_only ? 'Quoted on Google Hotels' : 'Confirmed by the listing'}</SectionLabel>
         <dl className="space-y-1.5">
-          <Line label="Base fare" value={money(hotel.base_price, cur)} />
+          <Line label={hotel.comparison_only ? 'Stay including taxes and fees' : 'Base fare'} value={money(hotel.base_price, cur)} />
           {confirmed.map((c, i) => (
             <Line key={i} label={c.label} value={money(c.amount, cur)} note={c.source ?? undefined} />
           ))}
           <div className="mt-2 flex items-baseline justify-between border-t border-line pt-2">
-            <dt className="text-[12px] font-medium text-text">Confirmed total</dt>
+            <dt className="text-[12px] font-medium text-text">{hotel.comparison_only ? 'Quoted total' : 'Confirmed total'}</dt>
             <dd className="tabnum text-[15px] font-medium tracking-tight text-text">
               {money(hotel.base_price + confirmedSum, cur)}
             </dd>
@@ -160,7 +160,7 @@ export function ChargeBreakdown({ hotel }: { hotel: Hotel }) {
             {unconfirmedSum + (transport ?? 0) > 0 && (
               <div className="mt-1.5 border-t border-warning/20 pt-1.5 text-[10px] text-warning/60">
                 {money(unconfirmedSum + (transport ?? 0), cur)} of the figures above is estimated or
-                conditional and is not part of the confirmed total.
+                conditional and is not part of the stay price.
               </div>
             )}
           </dl>

@@ -146,6 +146,7 @@ async def health() -> dict[str, Any]:
         "data_mode": os.getenv("DATA_MODE", "live"),
         "providers": [
             {"name": "Booking.com", "status": "ready"},
+            {"name": "Google Hotels", "status": "ready"},
             {"name": "ixigo", "status": "ready"},
             {"name": "Google Maps", "status": "ready"},
         ],

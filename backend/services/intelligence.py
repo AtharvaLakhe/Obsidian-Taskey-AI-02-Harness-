@@ -165,6 +165,33 @@ def apply_hard_constraints(hotels: Iterable[Hotel], req: Requirements) -> tuple[
     return eligible, rejected
 
 
+def group_rates(eligible: list[Hotel], req: Requirements) -> list[Hotel]:
+    """Group matching names only after checking each listing independently.
+
+    Keep room terms, fees and checkout attached to the direct listing. A cheaper
+    comparison price is not necessarily for the same room or refund policy.
+    """
+    def key(h):
+        return " ".join(h.name.casefold().split())
+
+    direct = {key(h): h for h in eligible if not h.comparison_only}
+    grouped = []
+    for h in eligible:
+        if not h.comparison_only:
+            grouped.append(h)
+            continue
+        target = direct.get(key(h), h)
+        target.site_rates = [
+            r for r in h.site_rates
+            if not req.budget_total or r.total + (target.transport_estimate or 0) <= req.budget_total
+        ]
+        if target.site_rates:
+            target.comparison_url = h.comparison_url
+        if target is h:
+            grouped.append(h)
+    return grouped
+
+
 def _normalize(values: list[float | None], invert: bool = False) -> list[float]:
     """Min-max to 0..1. Missing values score 0 - never a flattering default."""
     present = [v for v in values if v is not None]
@@ -222,7 +249,8 @@ def rank(
 
     amenities = _normalize([amenity_points(h) for h in hotels])
     cancellation = [1.0 if h.free_cancellation else 0.0 for h in hotels]
-    provider = [PROVIDER_RELIABILITY.get(h.provider, 0.5) for h in hotels]
+    # A comparison quote has the same evidence regardless of the named site.
+    provider = [0.5 if h.comparison_only else PROVIDER_RELIABILITY.get(h.provider, 0.5) for h in hotels]
 
     for i, h in enumerate(hotels):
         rating_component = 0.8 * rating[i] + 0.2 * confidence[i]

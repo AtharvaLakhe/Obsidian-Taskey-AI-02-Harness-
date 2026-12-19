@@ -94,6 +94,11 @@ class Charge(BaseModel):
     source: str = ""
 
 
+class SiteRate(BaseModel):
+    provider: str
+    total: int = Field(gt=0)
+
+
 class Hotel(BaseModel):
     id: str
     name: str
@@ -101,6 +106,9 @@ class Hotel(BaseModel):
     source_url: str
     retrieved_at: datetime
     data_mode: DataMode = DataMode.LIVE
+    comparison_only: bool = False
+    comparison_url: str | None = None
+    site_rates: list[SiteRate] = Field(default_factory=list)
 
     rating: float | None = None
     stars: int | None = Field(default=None, ge=1, le=5)

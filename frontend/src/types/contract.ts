@@ -117,6 +117,9 @@ export interface Hotel {
   name: string
   provider: string
   source_url: string
+  comparison_only?: boolean
+  comparison_url?: string | null
+  site_rates?: { provider: string; total: number }[]
   retrieved_at: string
   data_mode: DataMode
   rating?: number | null
@@ -152,6 +155,8 @@ export interface Recommendations {
 }
 
 export interface Stats {
+  hotel_coverage?: string
+  rate_sites?: string[]
   providers_searched: number
   properties_discovered: number
   eligible_properties: number

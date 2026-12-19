@@ -134,7 +134,7 @@ export function ApprovalWidget() {
   const hotel =
     hotels.find((h) => h.id === selectedHotelId) ?? recommendations.best_overall ?? hotels[0] ?? null
 
-  if (!visible || !hotel || hotel.score == null) return null
+  if (!visible || !hotel || hotel.score == null || hotel.comparison_only) return null
 
   const offer=checkout?.offers?.[hotel.id]
   const checks = constraints(hotel, requirements)

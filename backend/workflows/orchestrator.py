@@ -12,6 +12,7 @@ Division of labour, enforced here:
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import json
 import re
@@ -21,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from harness.runtime import ToolSpec, runtime
-from providers import booking
+from providers import booking, google_hotels
 from providers.travel import airport, airports, hotel_city
 from schemas.models import (
     AgentState,
@@ -158,6 +159,8 @@ class Task:
         self.optimization = "balanced"
         self.near_misses: list[str] = []
         self.providers_searched: list[str] = []
+        self.hotel_coverage = ""
+        self.rate_sites: list[str] = []
         self.properties_discovered = 0
         self.olostep = OlostepClient(use_cache=self.data_mode == DataMode.RECORDED)
         self.session = runtime.create_session(task_id)
@@ -193,6 +196,8 @@ class Task:
             "error": self.error,
             "stats": {
                 "providers_searched": len(self.providers_searched),
+                "hotel_coverage": self.hotel_coverage,
+                "rate_sites": self.rate_sites,
                 "properties_discovered": self.properties_discovered,
                 "eligible_properties": len(eligible),
                 "elapsed_seconds": self.elapsed,
@@ -389,7 +394,7 @@ class Orchestrator:
             await self._set_state(task, WorkflowState.PLANNING)
             await self._agent_start(task, "orchestrator", "Delegating research to providers")
             await self._checkpoint(task, "CP03", plan=[
-                "Search Booking.com via Olostep",
+                "Check Booking.com and compare Google Hotels rates via Olostep",
                 "Parse listings deterministically",
                 "Compute true cost per option",
                 "Evaluate geography against itinerary",
@@ -399,7 +404,7 @@ class Orchestrator:
 
             await self._research(task)
             if not task.hotels:
-                task.error = task.error or "Booking.com returned no readable stays for these dates. Try another city or date."
+                task.error = task.error or "No readable stays for these dates. " + task.hotel_coverage
                 await self._set_state(task, WorkflowState.FAILED)
                 return
 
@@ -435,24 +440,46 @@ class Orchestrator:
         await bus.emit(task.id, "research", "Research Agent", "provider_search_started",
                        f"Searching {booking.PROVIDER} for {req.city}",
                        provider=booking.PROVIDER, data={"url": url})
-        try:
+
+        async def direct():
             result = await task.olostep.scrape(url, formats=["markdown", "html"], country="GB")
-        except MissingKeyError as exc:
-            await self._agent_fail(task, "research", str(exc))
-            return
-        except OlostepError as exc:
-            task.error = wallet.fetch_problem(task.olostep)
+            listings = booking.parse_search_markdown(
+                result.get("markdown_content") or "", req, data_mode=task.data_mode,
+                retrieved_at=datetime.fromisoformat(result[FETCHED_AT_KEY]),
+            )
+            booking.attach_listing_details(listings, result.get("html_content") or "")
+            return listings
+
+        # A failed page must not suppress valid offers from the other source.
+        listings, comparison = await asyncio.gather(
+            direct(), google_hotels.search(task.olostep, req, task.data_mode), return_exceptions=True
+        )
+        if isinstance(comparison, Exception):
+            logging.warning("Google Hotels search failed (%s)", type(comparison).__name__)
+            extra, note = [], "Google Hotels was unavailable."
+        else:
+            extra, note = comparison
+        direct_error = None
+        if isinstance(listings, Exception):
+            if isinstance(listings, MissingKeyError):
+                direct_error = str(listings)
+            elif isinstance(listings, OlostepError):
+                direct_error = wallet.fetch_problem(task.olostep, url)
+            else:
+                logging.warning("Booking.com search failed (%s)", type(listings).__name__)
+            listings = []
+        task.providers_searched.append(booking.PROVIDER)
+        if any(call.target_url.startswith(google_hotels.ORIGIN + "/travel/") for call in task.olostep.calls):
+            task.providers_searched.append(google_hotels.PROVIDER)
+        task.hotel_coverage = ("" if listings else "No direct Booking.com results. ") + note
+        task.rate_sites = sorted({h.provider for h in listings if h.base_price}
+                                 | {rate.provider for h in extra for rate in h.site_rates})
+        hotels = extra + listings
+        if not hotels and direct_error:
+            task.error = direct_error
             await self._agent_fail(task, "research", task.error)
             return
-
-        markdown = result.get("markdown_content") or ""
-        hotels = booking.parse_search_markdown(
-            markdown, req, data_mode=task.data_mode,
-            retrieved_at=datetime.fromisoformat(result[FETCHED_AT_KEY]),
-        )
-        task.providers_searched.append(booking.PROVIDER)
-        booking.attach_listing_details(hotels, result.get("html_content") or "")
-        task.properties_discovered += len(hotels)
+        task.properties_discovered += len({" ".join(h.name.casefold().split()) for h in hotels})
         task.hotels.extend(hotels)
 
         for h in hotels[:12]:
@@ -463,17 +490,17 @@ class Orchestrator:
                            data={"hotel_id": h.id, "name": h.name,
                                  "price": h.base_price, "url": h.source_url})
 
-        task.agents["research"].findings.append(
-            f"{len(hotels)} properties from {booking.PROVIDER}"
-        )
-        await bus.emit(task.id, "research", "Research Agent", "provider_search_completed",
-                       f"{len(hotels)} properties from {booking.PROVIDER}",
-                       status="completed", provider=booking.PROVIDER,
-                       data={"count": len(hotels)})
+        for provider, count, message in (
+            (booking.PROVIDER, len(listings), f"{len(listings)} direct Booking.com listings"),
+            (google_hotels.PROVIDER, len(extra), note),
+        ):
+            task.agents["research"].findings.append(message)
+            await bus.emit(task.id, "research", "Research Agent", "provider_search_completed",
+                           message, status="completed", provider=provider, data={"count": count})
         await self._agent_done(task, "research",
-                               f"{len(hotels)} properties discovered",
-                               properties=len(hotels), providers=task.providers_searched)
-        await self._checkpoint(task, "CP04", properties=len(hotels),
+                               f"{task.properties_discovered} properties discovered",
+                               properties=task.properties_discovered, providers=task.providers_searched)
+        await self._checkpoint(task, "CP04", properties=task.properties_discovered,
                                providers=task.providers_searched)
 
     # -- agents 03 and 04 --------------------------------------------------
@@ -548,8 +575,9 @@ class Orchestrator:
                                flagged=flagged)
 
         # Decision
-        await self._agent_start(task, "decision", "Ranking verified options")
+        await self._agent_start(task, "decision", "Ranking eligible stays")
         eligible, rejected = intelligence.apply_hard_constraints(task.hotels, req)
+        eligible = intelligence.group_rates(eligible, req)
         task.rejected = [{"hotel_id": h.id, "name": h.name, "reason": why}
                          for h, why in rejected]
         weights = intelligence.OPTIMIZATION_PRESETS.get(task.optimization)
@@ -609,6 +637,9 @@ class Orchestrator:
             if h.base_price is None:
                 h.verification = VerificationResult.VERIFICATION_FAILED
                 checks.append("no price")
+            elif h.comparison_only:
+                h.verification = VerificationResult.PARTIALLY_VERIFIED
+                checks.append("Google Hotels comparison price. Confirm room and terms with the provider.")
             elif "price_requires_member_sign_in" in h.missing_financials:
                 # The page said the price needs a sign-in; we do not and will not log
                 # in, so this cannot be fully confirmed. Spec section 6 forbids
@@ -631,7 +662,7 @@ class Orchestrator:
             task.agents["verification"].findings.append(f"{h.name}: {h.verification.value}")
 
         await self._agent_done(task, "verification",
-                               f"{len(shortlist)} properties verified",
+                               f"{len(shortlist)} properties checked",
                                results={h.id: h.verification.value for h in shortlist
                                         if h.verification})
         await self._checkpoint(task, "CP06",
@@ -662,6 +693,8 @@ class Orchestrator:
             raise ValueError(f"unknown hotel {hotel_id!r}")
         if task.state != WorkflowState.WAITING_FOR_APPROVAL or hotel.score is None:
             raise ValueError("Choose an eligible stay before preparing checkout.")
+        if hotel.comparison_only:
+            raise ValueError("Review this comparison rate on Google Hotels. Automated checkout is unavailable.")
         task.approved_hotel_id = hotel_id
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_received",
                        f"Approved {hotel.name}", status="completed",

@@ -118,10 +118,11 @@ def invoice(offer_id: str):
     headers={"Cache-Control": "no-store"})
 
 
-def fetch_problem(client):
+def fetch_problem(client, url=None):
     if client.use_cache:
         return "There is no recording for this search. Switch to Live in Settings."
-    code = client.calls[-1].http_status if client.calls else None
+    code = next((c.http_status for c in reversed(client.calls)
+                 if url is None or c.target_url == url), None)
     if code in (401, 403):
         return "Olostep denied access. Check the key and account permissions in Settings."
     if code == 402:
@@ -149,6 +150,8 @@ def hotel_offers(task):
     over = []
     quotes = {}
     for h in task.hotels:
+        if getattr(h, "comparison_only", False):
+            continue
         if (h.currency != "INR" or not h.booking_total or round(h.booking_total) <= 0
                 or "price_requires_member_sign_in" in h.missing_financials):
             continue
@@ -164,10 +167,14 @@ def hotel_offers(task):
                             budget_total=req.budget_total,
                             basis=f"Booking.com stay for all nights. The group total includes ₹{total - round(h.booking_total):,} "
                                   "in estimated local travel, excluded from the wallet payment. Unlisted fees may apply.")
+    top = next((h for h in task.hotels if h.score is not None), None)
+    manual = getattr(top, "comparison_only", False)
+    if manual and not quotes:
+        return {"why": "Comparison rates require manual review on Google Hotels. No payment was made."}
     if not quotes and over:
         return {"why": over_budget(min(over), req.budget_total)}
     if not quotes:
         return {"why": "No eligible stay had a public INR total within your requirements. Check prices, dates and budget."}
     issue(quotes.values())
     ids = {k: v["id"] for k, v in quotes.items()}
-    return dict(offers=ids, best_offer=next(iter(ids.values())) if task.auto_book else None)
+    return dict(offers=ids, best_offer=next(iter(ids.values())) if task.auto_book and not manual else None)
