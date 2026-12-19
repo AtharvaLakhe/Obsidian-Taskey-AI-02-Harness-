@@ -134,6 +134,6 @@ def open_compose(p: EmailPlan) -> None:
     url = compose_url(p)
     exe = browser_exe(p.browser)
     if exe:
-        subprocess.Popen([exe, url], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        subprocess.Popen([exe, url], env=credentials.child_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     else:
         os.startfile(url)  # the default browser

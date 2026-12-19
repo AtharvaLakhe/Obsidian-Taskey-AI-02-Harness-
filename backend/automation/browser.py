@@ -23,6 +23,7 @@ from typing import Any, Awaitable, Callable
 from urllib.parse import parse_qs, urlsplit
 
 from automation.checkout_guard import CheckoutGuard, CheckoutStage, Decision
+from services.credentials import child_env
 from paths import CACHE, DESKTOP
 from providers import booking
 from schemas.models import Hotel, Requirements
@@ -73,7 +74,7 @@ class SessionRegistry:
                 self._pw = await async_playwright().start()
         context = await self._pw.chromium.launch_persistent_context(
             user_data_dir="",  # temporary and isolated, deleted when closed
-            headless=headless,
+            headless=headless, env=child_env(),
             channel="msedge" if DESKTOP else None,
             viewport={"width": 1440, "height": 900},
             locale="en-GB",

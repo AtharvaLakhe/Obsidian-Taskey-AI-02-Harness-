@@ -14,6 +14,7 @@ from datetime import datetime
 
 import uvicorn
 from fastapi.responses import HTMLResponse
+from services.credentials import child_env
 from services.window_lifetime import TITLE, WindowLifetime, Windows
 from fastapi.staticfiles import StaticFiles
 
@@ -93,7 +94,7 @@ def launch(reopen=False):
     # Fragments stay out of HTTP requests. The existing profile handles a second launch.
     url = LAUNCH_URL if reopen else f"{LAUNCH_URL}#launch={session.ticket}"
     subprocess.Popen([str(edge_executable()), f"--app={url}", f"--user-data-dir={DATA / 'app-profile'}",
-                      "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--window-size=1370,920"])
+                      "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--window-size=1370,920"], env=child_env())
 
 
 def run():

@@ -6,7 +6,7 @@ run, so the run view never shows a stage as working when it is not.
 
 Memory is a local file of past live goals (what was asked, which agent ran it, how it
 ended and why). Before planning, similar past episodes are recalled and given to the
-planner as reference notes; after a run, its episode is saved. Similarity is plain
+planner as structured outcomes. Raw history remains local, and after a run, its episode is saved. Similarity is plain
 shared-word overlap, and the notes say so - they inform, they never instruct.
 """
 from __future__ import annotations
@@ -18,10 +18,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 from paths import CACHE
+from services import credentials
 
 MEMORY_FILE = CACHE / "agent-memory.jsonl"
 MAX_EPISODES = 200
-_lock = threading.Lock()
+_lock = threading.RLock()
+_PREFIX = b"Taskey-DPAPI-1\n"
+_volatile: dict[Any, list[dict]] = {}
+_MAX_BYTES = 2 * 1024 * 1024
 
 STAGES = [
     ("understand", "Goal understanding", "Taskey router"),
@@ -58,18 +62,48 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9@.]{3,}", text.lower()) if w not in STOPWORDS}
 
 
+def _save(items: list[dict]) -> None:
+    items = items[-MAX_EPISODES:]
+    if not credentials.WINDOWS:
+        _volatile[MEMORY_FILE] = items
+        return
+    payload = json.dumps(items, ensure_ascii=False).encode()
+    if len(payload) > _MAX_BYTES - 4096:
+        raise OSError("Memory file is too large.")
+    credentials.protect_file(MEMORY_FILE, payload, _PREFIX)
+
+
 def _episodes() -> list[dict[str, Any]]:
-    try:
-        lines = MEMORY_FILE.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
+    with _lock:
+        if not credentials.WINDOWS:
+            return list(_volatile.get(MEMORY_FILE, []))
         try:
-            out.append(json.loads(line))
-        except ValueError:
-            continue
-    return out
+            with MEMORY_FILE.open("rb") as file:
+                raw = file.read(_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return []
+        if len(raw) > _MAX_BYTES:
+            raise OSError("Memory file is too large.")
+        if raw.startswith(_PREFIX):
+            try:
+                return json.loads(credentials.unprotect(raw[len(_PREFIX):]))
+            except ValueError as exc:
+                raise OSError("Unreadable memory file.") from exc
+        # The old format is a sequence of JSON objects. Migrate only recognized records.
+        out = []
+        for line in raw.splitlines():
+            try:
+                item = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if (isinstance(item, dict) and isinstance(item.get("goal"), str)
+                    and item.get("engine") in tuple(AGENT_LABEL) and item.get("outcome") in ("achieved", "failed")):
+                out.append({"goal": item["goal"][:300], "engine": item["engine"], "outcome": item["outcome"],
+                            "at": str(item.get("at", ""))[:48]})
+        if not out and raw.strip():
+            raise OSError("Unrecognized memory file.")
+        _save(out)
+        return out[-MAX_EPISODES:]
 
 
 def recall(goal: str, limit: int = 3) -> list[dict[str, Any]]:
@@ -90,14 +124,11 @@ def recall(goal: str, limit: int = 3) -> list[dict[str, Any]]:
 def lessons(episodes: list[dict[str, Any]]) -> str:
     if not episodes:
         return ""
-    lines = ["Notes from earlier similar goals on this PC, for reference only (check the screen; "
-             "never repeat an action from them):"]
+    lines = ["Notes from earlier similar goals on this PC, for reference only."]
     for e in episodes:
-        how = AGENT_LABEL.get(e.get("engine", ""), e.get("engine", ""))
-        if e.get("outcome") == "achieved":
-            lines.append(f"- \"{e['goal'][:90]}\" was achieved by the {how}.")
-        else:
-            lines.append(f"- \"{e['goal'][:90]}\" did not finish ({e.get('outcome')}): {e.get('why', '')[:140]}")
+        agent = AGENT_LABEL.get(e["engine"], "agent")
+        result = "succeeded" if e["outcome"] == "achieved" else "failed"
+        lines.append(f"- A similar goal {result} using the {agent}.")
     return "\n".join(lines)
 
 
@@ -105,7 +136,6 @@ def remember(goal: str, engine: str, outcome: str, why: str, steps: int, seconds
     episode = {"at": datetime.now(timezone.utc).isoformat(), "goal": goal[:300], "engine": engine,
                "outcome": outcome, "why": (why or "")[:200], "steps": steps, "seconds": round(seconds, 1)}
     with _lock:
-        MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
         kept = _episodes()[-(MAX_EPISODES - 1):]
         kept.append(episode)
-        MEMORY_FILE.write_text("".join(json.dumps(e) + "\n" for e in kept), encoding="utf-8")
+        _save(kept)

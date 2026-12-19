@@ -125,7 +125,7 @@ class Browser:
     """One browser-harness call per action. The daemon keeps the Chrome connection."""
 
     def __init__(self) -> None:
-        self.env = {**os.environ, "BH_OWNER": "taskey", "PYTHONIOENCODING": "utf-8"}
+        self.env = {**credentials.child_env(), "BH_OWNER": "taskey", "PYTHONIOENCODING": "utf-8"}
 
     def run(self, body: str, **args: Any) -> Any:
         script = f"import json\nA = json.loads({json.dumps(json.dumps(args))})\n{body}\n"
@@ -183,7 +183,7 @@ def set_clipboard_image(png: bytes) -> None:
                f"$i=[System.Drawing.Image]::FromFile('{f.name}');"
                "[System.Windows.Forms.Clipboard]::SetImage($i);$i.Dispose()")
         subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", cmd], check=True,
-                       timeout=30, capture_output=True, creationflags=NO_WINDOW)
+                       timeout=30, capture_output=True, env=credentials.child_env(), creationflags=NO_WINDOW)
     finally:
         os.unlink(f.name)
 

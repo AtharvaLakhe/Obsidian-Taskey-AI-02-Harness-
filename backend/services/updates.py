@@ -13,6 +13,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, HTTPException
 
+from services.credentials import child_env
 from paths import DATA, DESKTOP
 
 VERSION = "1.4.4"
@@ -81,7 +82,7 @@ async def install(version: str):
             path = folder / "TaskeySetup.exe"
             async with httpx.AsyncClient(timeout=60) as client:
                 await download(client, release, path)
-            installer = subprocess.Popen([str(path), "/CURRENTUSER"], cwd=folder, close_fds=True)
+            installer = subprocess.Popen([str(path), "/CURRENTUSER"], cwd=folder, close_fds=True, env=child_env())
         except (OSError, ValueError, httpx.HTTPError):
             raise HTTPException(502, "Installer download or verification failed.")
         return {"ready": True}

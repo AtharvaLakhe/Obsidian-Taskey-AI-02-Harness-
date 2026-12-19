@@ -14,6 +14,59 @@ if WINDOWS:
     import win32crypt
 
 _session: dict[str, str] = {}
+_configured: dict[str, str] = {}
+
+
+def load_settings() -> None:
+    """Load only Taskey settings. Keep private file values out of os.environ."""
+    from dotenv import dotenv_values
+    if os.getenv("PYTHON_DOTENV_DISABLED") == "1":
+        return
+    settings = {"OLLAMA_BASE_URL", "LOCAL_MODEL", "DATA_MODE", "HEADLESS_BROWSER",
+                "TASKEY_BROWSER_MODEL", "TASKEY_DESKTOP_MODEL", "TASKEY_EMAIL_MODEL", "TASKEY_FREEFALL_HOME"}
+    for key, value in dotenv_values(DATA / ".env", interpolate=False).items():
+        if value is None:
+            continue
+        if key in {"OLOSTEP_API_KEY", "GEMINI_API_KEY", "OCR_SPACE_API_KEY", "LOCAL_API_KEY"}:
+            _configured[key] = value.strip()
+        elif key in settings:
+            os.environ.setdefault(key, value)
+
+
+def child_env() -> dict[str, str]:
+    """Minimum environment for launching Windows, Python and browser processes."""
+    keep = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "TEMP", "TMP",
+            "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "USERNAME", "USERDOMAIN", "APPDATA",
+            "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+            "COMMONPROGRAMFILES", "PSMODULEPATH", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+            "LANG", "LC_ALL", "DISPLAY", "XDG_RUNTIME_DIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+    return {k: v for k, v in os.environ.items() if k.upper() in keep}
+
+
+def protect_file(path: Path, data: bytes, prefix: bytes = b"") -> None:
+    """Protect for this user before any bytes reach disk. Replace only after a complete write."""
+    tmp = None
+    try:
+        protected = win32crypt.CryptProtectData(data, "Taskey", None, None, None, 1)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            tmp = Path(file.name)
+            file.write(prefix + protected)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, path)
+    except Exception as exc:
+        raise OSError("Windows could not protect Taskey data.") from exc
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def unprotect(data: bytes) -> bytes:
+    try:
+        return win32crypt.CryptUnprotectData(data, None, None, None, 1)[1]
+    except Exception as exc:
+        raise OSError("Windows could not read protected Taskey data.") from exc
 
 
 def _file(name: str) -> Path:
@@ -25,14 +78,12 @@ def get(name: str) -> str:
         return _session[name]
     if WINDOWS and DESKTOP and _file(name).exists():
         try:
-            _session[name] = win32crypt.CryptUnprotectData(
-                _file(name).read_bytes(), None, None, None, 1
-            )[1].decode("utf8")
+            _session[name] = unprotect(_file(name).read_bytes()).decode("utf8")
             return _session[name]
         except Exception:
             # A different Windows account cannot read this secret.
             pass
-    return os.getenv(name, "").strip()
+    return os.getenv(name, _configured.get(name, "")).strip()
 
 
 def save(name: str, value: str):
@@ -40,11 +91,7 @@ def save(name: str, value: str):
         path = _file(name)
         try:
             if value:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                protected = win32crypt.CryptProtectData(value.encode(), "Taskey", None, None, None, 1)
-                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
-                    file.write(protected)
-                os.replace(file.name, path)
+                protect_file(path, value.encode())
             else:
                 path.unlink(missing_ok=True)
         except Exception:
