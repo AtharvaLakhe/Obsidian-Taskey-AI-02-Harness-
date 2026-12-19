@@ -1,4 +1,4 @@
-# Secrets - .env holds the Olostep API key. Never commit it.
+# Private settings, credentials and local build diagnostics
 .env
 .env.*
 !.env.example
@@ -35,3 +35,10 @@ release/public/
 
 # freefall run logs can describe the screen. Never commit them.
 runs/
+
+*.dpapi
+*.key
+*.pfx
+*.p12
+taskey-self-test.log
+.superpowers/
