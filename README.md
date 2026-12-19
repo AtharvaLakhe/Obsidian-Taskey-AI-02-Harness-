@@ -19,6 +19,10 @@ The source tree is version 1.2.0 in development. The download page still serves 
 
 ## Desktop goals
 
+For multi-task live goals, use “then” or “after that” between tasks. Taskey tracks the order and continues after each task reports completion. When the driver gets stuck, Taskey checks a fresh screen and retries the current task once. If the action may already have run, Taskey asks you to check the result before proceeding. You can finish a task yourself and mark it complete so the run can continue.
+
+Enable **OCR.space recovery** on a live run to let Taskey send an image of the foreground window to OCR.space when a safe retry needs more context. Configure `OCR_SPACE_API_KEY` in the private backend `.env` file (the repository root from source, or `%LOCALAPPDATA%\Taskey\.env` for the installed app). The recovery prompt may include a short OCR excerpt in freefall's local run records. Leave the option off for sensitive windows.
+
 Taskey drives the desktop through [freefall](https://github.com/walidboulanouar/freefall) 0.3.0 (MIT), which watches the screen and posts input. freefall runs in its own virtual environment because it pins every dependency; Taskey starts its command line and never imports it. Install it with `pwsh scripts/install_freefall.ps1`.
 
 The model is the local Ollama `qwen3.5:4b`. Nothing leaves the PC. A 4B model is small for screen control: in testing it sometimes planned the right steps and sometimes typed into the wrong place, then reported success. Use a dry run first. The model is set by `TASKEY_DESKTOP_MODEL`.

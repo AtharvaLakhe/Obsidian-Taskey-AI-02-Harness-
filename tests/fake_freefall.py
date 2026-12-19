@@ -30,6 +30,15 @@ out("cmd 1.1  press win")
 out(f"  {prefix}: key_down(cmd=0x5b) key_up(cmd=0x5b)")
 out("  gate: allow risk=0.00 (local, 0 ms) | total=10 ms")
 
+current = goal.splitlines()[0] if goal else ""
+if "fixture stuck" in current and "Recovery:" not in goal:
+    out("result: stuck after 1 turn(s), 1 command(s) [repeated action]")
+    sys.exit(1)
+
+if "fixture ask" in current and "User update:" not in goal:
+    out("result: asked after 1 turn(s), 1 command(s): What did you see?")
+    sys.exit(0)
+
 if "pipelined" in goal:
     # Replays the first real live run: the model wrote both lines before the first
     # ran, so cmd 1.3 is printed BEFORE cmd 1.2's confirmation and posted/gate lines.
@@ -44,7 +53,7 @@ if "pipelined" in goal:
     out("result: done after 1 turn(s), 3 command(s): Task completed")
     sys.exit(0)
 
-if "confirm" in goal or "hang" in goal:
+if "confirm" in current or "hang" in current:
     out('cmd 1.2  type "hi\\n"')
     if live and not ask('type "hi\\n"', "multiline text presses Return"):
         out('  DENIED type "hi\\n": declined by user')

@@ -536,15 +536,26 @@ export function storedGoal() {
 }
 
 /** Answer freefall's safety gate. Only ever called from a user's click. */
-export async function answerGoal(approve: boolean) {
+export async function answerGoal(approve: boolean, confirmationId: number | string) {
   const id = get().goalId
   if (!id) return
   try {
-    acceptGoal(await api.confirmGoal(id, approve))
+    const goal = await api.confirmGoal(id, approve, confirmationId)
+    if (get().goalId === id) acceptGoal(goal)
   } catch (e) {
     set({ goalError: problem(e, 'Your answer did not reach Taskey. With no answer the action is refused.') })
   }
   void pullGoal(id)
+}
+
+export async function continueGoal(text: string, completed: boolean) {
+  const id = get().goalId
+  if (!id) return
+  const goal = await api.continueGoal(id, text, completed)
+  if (get().goalId === id) {
+    acceptGoal(goal)
+    void pullGoal(id)
+  }
 }
 
 export async function stopGoal() {

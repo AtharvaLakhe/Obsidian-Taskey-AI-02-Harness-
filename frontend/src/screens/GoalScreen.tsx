@@ -1,4 +1,5 @@
 import { motion } from 'motion/react'
+import { useState } from 'react'
 import {
   Check,
   CircleSlash,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react'
 import { HarnessPanel } from '../components/HarnessPanel'
 import { Button, Pill, Pulse, Shimmer } from '../components/ui'
-import { answerGoal, closeGoal, goalFinished, stopGoal, useRuns } from '../stores/useRuns'
+import { answerGoal, closeGoal, continueGoal, goalFinished, stopGoal, useRuns } from '../stores/useRuns'
 import { useTaskey } from '../stores/useTaskey'
 import { useNow } from '../hooks/useTaskeyHooks'
 import { clock, cx, elapsedFrom } from '../lib/format'
@@ -71,7 +72,7 @@ export function GoalScreen() {
           <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
             {s && (
               <Pill tone={s.tone} className="!text-[13px]">
-                {!finished && goal?.state !== 'needs_confirmation' && <Pulse className="mr-1" />}
+                {!finished && goal?.state !== 'needs_confirmation' && goal?.state !== 'needs_input' && <Pulse className="mr-1" />}
                 {s.label}
               </Pill>
             )}
@@ -101,9 +102,9 @@ export function GoalScreen() {
               )}
             </div>
           </div>
-          {!finished && live && (
+          {live && goal?.state === 'running' && (
             <p className="mt-3 text-[13px] font-semibold text-[#7a2f13]">
-              Taskey is using your keyboard and mouse. Press Esc twice anywhere to stop it.
+              Taskey is using your keyboard and mouse. Press Esc twice while the desktop driver is active, or use Stop.
             </p>
           )}
           {goal?.full_permission && (
@@ -120,6 +121,18 @@ export function GoalScreen() {
         )}
 
         {goal?.state === 'needs_confirmation' && goal.confirmation && <ConfirmCard goal={goal} now={now} />}
+        {goal?.state === 'needs_input' && <ClarifyGoal goal={goal} />}
+        {goal?.activity && <p role="status" className="mb-4 text-sm text-muted">{goal.activity}</p>}
+        {goal?.milestones && goal.milestones.length > 1 && (
+          <ol className="mb-6 space-y-2 rounded-2xl border border-line p-4 text-sm text-text" aria-label="Task progress">
+            {goal.milestones.map((task, index) => (
+              <li key={index} className="flex items-start gap-2">
+                <span className="font-semibold text-accent">{index < (goal.completed?.length ?? 0) ? '✓' : index + 1}</span>
+                <span>{task}</span>
+              </li>
+            ))}
+          </ol>
+        )}
 
         <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <section className="min-w-0">
@@ -160,6 +173,39 @@ export function GoalScreen() {
         </div>
       </div>
     </div>
+  )
+}
+
+function ClarifyGoal({ goal }: { goal: Goal }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(completed: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      await continueGoal(text.trim(), completed)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to continue the goal.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="mb-6 space-y-3 rounded-2xl border border-warning/50 p-4" onSubmit={(event) => {
+      event.preventDefault()
+      if (text.trim()) void submit(false)
+    }}>
+      <p className="font-semibold text-text">{goal.question}</p>
+      <textarea aria-label="Update for Taskey" value={text} maxLength={600} rows={2}
+        onChange={(event) => setText(event.target.value)} className="w-full rounded-lg border border-line bg-surface p-3 text-sm" />
+      <div className="flex flex-wrap gap-3">
+        <button type="submit" disabled={busy || !text.trim()} className="rounded-lg bg-accent px-3 py-2 text-white disabled:opacity-50">Continue with update</button>
+        <button type="button" disabled={busy} onClick={() => void submit(true)}
+          className="rounded-lg border border-line px-3 py-2 text-text disabled:opacity-50">I completed this task</button>
+      </div>
+      {error && <p role="alert" className="text-error">{error}</p>}
+    </form>
   )
 }
 
@@ -245,14 +291,14 @@ function ConfirmCard({ goal, now }: { goal: Goal; now: number }) {
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
-          onClick={() => void answerGoal(true)}
+          onClick={() => void answerGoal(true, c.id)}
           disabled={left === 0}
           className="inline-flex h-12 items-center gap-2 rounded-xl bg-accent px-6 text-[15px] font-semibold text-white hover:bg-accent/90 disabled:opacity-40"
         >
           <Check size={18} /> Approve
         </button>
         <button
-          onClick={() => void answerGoal(false)}
+          onClick={() => void answerGoal(false, c.id)}
           className="inline-flex h-12 items-center gap-2 rounded-xl border border-line-strong bg-surface px-6 text-[15px] font-semibold text-text hover:border-error hover:text-error"
         >
           <CircleSlash size={18} /> Deny

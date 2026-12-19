@@ -100,14 +100,20 @@ export const api = {
   /* ---- 1.2.0 · harness ------------------------------------------------ */
 
   harness: () => request<HarnessStatus>('/harness', { cache: 'no-store' }),
-  startGoal: (goal: string, mode: GoalMode, fullPermission = false) =>
+  startGoal: (goal: string, mode: GoalMode, fullPermission = false, ocrRecovery = false) =>
     request<{ goal_id: string }>('/goal', {
       method: 'POST',
-      body: JSON.stringify({ goal, mode, full_permission: fullPermission }),
+      body: JSON.stringify({ goal, mode, full_permission: fullPermission, ocr_recovery: ocrRecovery }),
     }),
   goal: (id: string) => request<Goal>(`/goal/${id}`, { cache: 'no-store' }),
-  confirmGoal: (id: string, approve: boolean) =>
-    request<Goal>(`/goal/${id}/confirm`, { method: 'POST', body: JSON.stringify({ approve }) }),
+  confirmGoal: (id: string, approve: boolean, confirmationId: number | string) =>
+    request<Goal>(`/goal/${id}/confirm`, {
+      method: 'POST', body: JSON.stringify({ approve, confirmation_id: confirmationId }),
+    }),
+  continueGoal: (id: string, text: string, completed: boolean) =>
+    request<Goal>(`/goal/${id}/continue`, {
+      method: 'POST', body: JSON.stringify({ text, completed }),
+    }),
   stopGoal: (id: string) => request<Goal>(`/goal/${id}/stop`, { method: 'POST' }),
   goals: () => request<Goal[]>('/goals', { cache: 'no-store' }),
 

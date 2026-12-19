@@ -54,6 +54,7 @@ function recognition(): SpeechLike | null {
 export function HarnessHome() {
   const [text, setText] = useState('')
   const [mode, setMode] = useState<GoalMode>('dry-run')
+  const [ocr, setOcr] = useState(false)
   const [full, setFull] = useState<boolean>(() => {
     try {
       return localStorage.getItem('taskey.fullPermission') === '1'
@@ -102,7 +103,7 @@ export function HarnessHome() {
     setBusy(true)
     setError('')
     try {
-      const res = await api.startGoal(goal, mode, mode === 'live' && full)
+      const res = await api.startGoal(goal, mode, mode === 'live' && full, mode === 'live' && ocr)
       openGoal(res.goal_id)
       setScreen('goal')
     } catch (e) {
@@ -114,6 +115,7 @@ export function HarnessHome() {
     } finally {
       // Live must be chosen again for every run.
       setMode('dry-run')
+      setOcr(false)
       setBusy(false)
     }
   }
@@ -221,15 +223,23 @@ export function HarnessHome() {
               </div>
               {mode === 'live' && (
                 <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[14px] text-text">
+                  <input type="checkbox" className="mt-[3px] size-4" checked={ocr}
+                    onChange={(event) => setOcr(event.target.checked)} />
+                  <span><b>OCR.space recovery.</b> If a task gets stuck, send an image of the active window to OCR.space for text recognition.</span>
+                </label>
+              )}
+              {mode === 'live' && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[14px] text-text">
                   <input
                     type="checkbox"
                     className="mt-[3px] size-4 accent-[#b4532a]"
-                    checked={full}
+                    checked={full && !ocr}
+                    disabled={ocr}
                     onChange={(e) => chooseFull(e.target.checked)}
                   />
                   <span>
                     <b>Full permission</b> — act without asking. Taskey will send, delete and press Enter on its own.
-                    It still refuses dangerous commands and still asks before entering a password or closing an app.
+                    Multi-task goals and OCR recovery keep approvals enabled. Passwords and closing apps still require approval.
                   </span>
                 </label>
               )}

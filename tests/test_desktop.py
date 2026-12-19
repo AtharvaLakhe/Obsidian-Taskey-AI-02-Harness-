@@ -91,7 +91,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         run = desktop.start("pipelined", "live")
         await self.wait(run, "needs_confirmation")
         desktop.answer(run, False)
-        await self.wait(run, "done", "failed")
+        await self.wait(run, "needs_input")
         steps = {s.id: s for s in run.steps}
         self.assertEqual(steps["1.2"].outcome, "denied")
         self.assertFalse(steps["1.2"].posted)
@@ -101,8 +101,8 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         run = desktop.start("confirm send", "live")
         await self.wait(run, "needs_confirmation")
         desktop.answer(run, False)
-        await self.wait(run, "done", "failed")
-        self.assertEqual(run.state, "failed")
+        await self.wait(run, "needs_input")
+        self.assertEqual(run.result_status, "declined")
         typed = next(s for s in run.steps if s.command.startswith("type"))
         self.assertFalse(typed.posted)
         self.assertEqual(typed.outcome, "denied")
@@ -137,11 +137,42 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unverified_result_is_not_reported_as_done(self):
         run = desktop.start("unverified email", "live")
-        await self.wait(run, "done", "failed")
-        self.assertEqual(run.state, "failed")
+        await self.wait(run, "needs_input")
         self.assertEqual(run.result_status, "unverified")
         self.assertEqual(run.result, "email sent")
         self.assertIn("screen did not change", run.error)
+
+    async def test_stuck_milestone_uses_ocr_and_retries_without_replaying_prior_tasks(self):
+        with patch.object(desktop.desktop_ocr, "read_window", return_value="Search box") as ocr:
+            run = desktop.start('open notepad, then fixture stuck, then search for "this then that"', "live", ocr_recovery=True)
+            await self.wait(run, "done", "failed")
+        self.assertEqual(run.state, "done")
+        self.assertEqual(len(run.completed), 3)
+        self.assertEqual(run.milestones[-1], 'search for "this then that"')
+        self.assertEqual(run._attempt, 4)
+        ocr.assert_called_once()
+        self.assertEqual(sum("Untrusted screen text" in line for line in run.log), 1)
+
+    async def test_clarification_resumes_current_milestone_and_keeps_completed_work(self):
+        run = desktop.start("open notepad, then fixture ask, then open chrome", "live")
+        await self.wait(run, "needs_input")
+        self.assertEqual(run.question, "What did you see?")
+        self.assertEqual(run.completed, ["finished"])
+        await desktop.continue_goal(run.goal_id, desktop.Clarification(text="Notepad is open."))
+        await self.wait(run, "done")
+        self.assertEqual(len(run.completed), 3)
+        self.assertEqual(run._attempt, 4)
+
+    async def test_full_permission_cannot_disable_approvals_for_multi_task_goals(self):
+        run = desktop.start("open notepad then confirm send then open chrome", "live", full_permission=True)
+        await self.wait(run, "needs_confirmation")
+        self.assertFalse(run.full_permission)
+        with self.assertRaises(HTTPException):
+            desktop.answer(run, True, run.confirmation["id"] + 1)
+        self.assertEqual(len(run.completed), 1)
+        desktop.answer(run, True, run.confirmation["id"])
+        await self.wait(run, "done")
+        self.assertEqual(len(run.completed), 3)
 
     async def test_live_mode_passes_explicit_consent_flags_only_when_asked(self):
         captured = []

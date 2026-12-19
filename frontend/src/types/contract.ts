@@ -478,7 +478,7 @@ export interface Trip {
 /* ------------------------------------------------------- harness (goal runs) */
 
 export type GoalMode = 'dry-run' | 'live'
-export type GoalState = 'starting' | 'running' | 'needs_confirmation' | 'done' | 'stopped' | 'failed'
+export type GoalState = 'starting' | 'running' | 'needs_confirmation' | 'needs_input' | 'done' | 'stopped' | 'failed'
 export type GateVerdict = 'allow' | 'confirm' | 'deny'
 
 export interface GoalStep {
@@ -510,6 +510,10 @@ export interface Goal {
   turns?: number | null
   steps: GoalStep[]
   confirmation?: GoalConfirmation | null
+  milestones?: string[]
+  completed?: string[]
+  activity?: string | null
+  question?: string | null
   full_permission?: boolean
   result?: string | null
   error?: string | null
