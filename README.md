@@ -1,6 +1,6 @@
 # Taskey
 
-[Download Taskey for Windows](https://taskey-travel.vercel.app) · [Artwork](docs/ARTWORK.md)
+[Download Taskey for Windows](https://taskey-travel.vercel.app) · [Security and privacy](SECURITY.md) · [Artwork](docs/ARTWORK.md)
 
 Taskey is a local agent harness for Windows. It runs the React client and FastAPI server together on Windows x64 in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
 
@@ -13,15 +13,13 @@ Enable **OCR.space recovery** on a live run to let Taskey send an image of the f
 
 Taskey drives the desktop through [freefall](https://github.com/walidboulanouar/freefall) 0.3.0 (MIT), which watches the screen and posts input. freefall runs in its own virtual environment because it pins every dependency; Taskey starts its command line and never imports it. Install it with `pwsh scripts/install_freefall.ps1`.
 
-The model is the local Ollama `qwen3.5:4b`. Nothing leaves the PC. A 4B model is small for screen control: in testing it sometimes planned the right steps and sometimes typed into the wrong place, then reported success. Use a dry run first. The model is set by `TASKEY_DESKTOP_MODEL`.
+Desktop and browser goals use Gemini. Set the Gemini key in **API keys**. The planner can receive your goal, screen images, web page labels, or an email you want drafted. Keep sensitive windows closed. Travel planning uses the separate local Ollama configuration by default. Olostep handles web research for travel. See [security and privacy](SECURITY.md) for what is stored and transmitted.
 
-- **Dry run** is the default. freefall plans each step from a screenshot and posts nothing.
-- **Live** uses the real keyboard and mouse, and needs an explicit choice for each goal.
-- **Confirmations.** freefall's safety gate asks before sending a message or email, deleting, paying, entering credentials, closing windows and typing a line break. Taskey shows each one as an Approve / Deny card. Taskey never answers for you; no answer within 60 seconds counts as no.
-- **Full permission** (Live only, off by default) runs freefall with `--no-confirm`: no Approve / Deny cards. freefall still refuses dangerous shell text and still asks before entering credentials and before quitting apps or closing windows.
-- **Stopping.** Press Esc twice anywhere, or use Stop in Taskey.
-- **One goal at a time**, because there is one keyboard and one mouse.
-- **Results are claims.** A finished goal shows what the model reports. freefall's own "unverified" result is shown as a failure, not as done.
+- **Dry run** previews steps without posting input. Desktop planning can still use screenshots. Browser previews leave Chrome alone.
+- **Live** runs on your real desktop. Check the target window and the proposed action before approving. A confirmation expires after 60 seconds.
+- **Full permission** applies to one live goal and can allow sending, deleting and submitting without another prompt. OCR recovery is a separate option.
+- **Email** uses recipients in your request. Review the message and any repeat times. Scheduled sends require review even with Full permission. A reminder alone authorizes no repeat. Keep Taskey running for a scheduled email and use the goal screen to cancel pending sends.
+- **Stop** ends the current goal. The desktop driver also supports pressing Esc twice. Review the result in the target app before relying on the model's report.
 
 ## Travel skill
 
@@ -31,7 +29,7 @@ Hotel searches show up to three distinct recommendations. Balanced favors guest 
 
 The trip planner keeps the document's order of places, checks that every place it extracts appears in the document, and computes dates in code. Each transport leg and each city's stay is searched by its own agent in parallel. Flights are ixigo calendar fares for the exact day. Trains use the route's starting class fare; a route with no published fare shows no price.
 
-Connect Olostep on first launch. Windows encrypts the saved key for the current user. The source server can read a private .env file and keeps keys entered through the UI in memory. No shared key ships in the installer.
+Connect Olostep in API keys to search travel providers. Windows encrypts the saved key for the current user. The source server can read a private .env file and keeps keys entered through the UI in memory. No shared key ships in the installer.
 
 ## Booking
 
@@ -44,11 +42,9 @@ Taskey does not pay or book. For a direct Booking.com stay it opens the real lis
 - Captchas, logins and OTPs are handed to you, never bypassed.
 - Flights and trains open the official booking page for the chosen option. Flight sites ask for an OTP login and Indian train tickets need your IRCTC login, so you continue from there.
 
-The simulated wallet of 1.1.x is gone, along with its invented ₹750 train fare and ₹500 dining deposit.
-
 ## Run from source
 
-Use Python 3.12, uv, Node 24 and PowerShell 7. Create a private root `.env` from the example if desired.
+Use Python 3.12, uv, Node 24 and PowerShell 7. Browser control uses the optional browser-harness executable and Chrome. Keep development ports on loopback. Create a private root `.env` from the example if desired.
 
 ```powershell
 uv venv --python 3.12 .venv

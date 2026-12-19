@@ -27,5 +27,4 @@ uv pip install --python "$Venv/Scripts/python.exe" -e $Src
 
 & "$Venv/Scripts/freefall.exe" --version
 Write-Host ''
-Write-Host 'freefall installed. Taskey uses it with your local Ollama model (ollama:qwen3.5:4b).'
-Write-Host 'Make sure Ollama is running and the model is pulled:  ollama pull qwen3.5:4b'
+Write-Host 'freefall installed. Add your Gemini key in Taskey to plan desktop goals.'

@@ -6,10 +6,9 @@ import time
 from types import SimpleNamespace
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
-from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 import main
@@ -24,7 +23,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.ASGITransport(app=main.app), base_url=ADDRESS, headers={"Origin": ADDRESS}))
 
     async def test_private_session(self):
-        token = getattr(main, "SESSION_TOKEN", "test-token")
+        token = main.SESSION_TOKEN
         body = {"goal": "open calculator", "mode": "dry-run"}
         with patch.object(main.desktop, "start", return_value=SimpleNamespace(goal_id="unit")) as start:
             self.assertEqual((await self.client.post("/api/goal", json=body)).status_code, 403)
@@ -62,6 +61,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("default-src 'none'", response.headers["content-security-policy"])
             hotel.source_url = "https://example.org/"
             self.assertIn('<a href="https://example.org/"', main.render_summary(task))
+
     async def test_large_and_streamed_inputs(self):
         async def chunks():
             for _ in range(5):
