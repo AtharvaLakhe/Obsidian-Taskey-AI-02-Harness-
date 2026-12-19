@@ -44,6 +44,14 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
     def events(self, run, name):
         return [e for e in bus.history(run.goal_id) if e.event_type == name]
 
+    def test_api_requires_precise_approval(self):
+        with self.assertRaises(ValueError):
+            desktop.Answer(approve=True)
+        with self.assertRaises(ValueError):
+            desktop.Answer(approve="yes", confirmation_id=1)
+        with self.assertRaises(ValueError):
+            desktop.GoalRequest(goal="start", mode="live", full_permission="yes")
+
     async def test_dry_run_steps_and_model_claim(self):
         run = desktop.start("open notepad", "dry-run")
         await self.wait(run, "done", "failed")
@@ -64,7 +72,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         # Taskey must not answer on its own: it stays waiting.
         await asyncio.sleep(0.5)
         self.assertEqual(run.state, "needs_confirmation")
-        desktop.answer(run, True)
+        desktop.answer(run, True, run.confirmation["id"])
         await self.wait(run, "done", "failed")
         self.assertEqual(run.state, "done")
         typed = next(s for s in run.steps if s.command.startswith("type"))
@@ -81,7 +89,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await self.wait(run, "needs_confirmation")
         self.assertEqual(run.confirmation["step_id"], "1.2")
         self.assertTrue(run.confirmation["target_unknown"])
-        desktop.answer(run, True)
+        desktop.answer(run, True, run.confirmation["id"])
         await self.wait(run, "done", "failed")
         steps = {s.id: s for s in run.steps}
         self.assertTrue(steps["1.2"].posted, "the typed text was sent and must say so")
@@ -93,7 +101,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
     async def test_pipelined_denial_marks_the_right_step(self):
         run = desktop.start("pipelined", "live")
         await self.wait(run, "needs_confirmation")
-        desktop.answer(run, False)
+        desktop.answer(run, False, run.confirmation["id"])
         await self.wait(run, "needs_input")
         steps = {s.id: s for s in run.steps}
         self.assertEqual(steps["1.2"].outcome, "denied")
@@ -103,7 +111,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
     async def test_denied_confirmation_sends_nothing(self):
         run = desktop.start("confirm send", "live")
         await self.wait(run, "needs_confirmation")
-        desktop.answer(run, False)
+        desktop.answer(run, False, run.confirmation["id"])
         await self.wait(run, "needs_input")
         self.assertEqual(run.result_status, "declined")
         typed = next(s for s in run.steps if s.command.startswith("type"))
@@ -114,7 +122,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         run = desktop.start("open notepad", "dry-run")
         await self.wait(run, "done", "failed")
         with self.assertRaises(HTTPException) as err:
-            desktop.answer(run, True)
+            desktop.answer(run, True, None)
         self.assertEqual(err.exception.status_code, 409)
 
     async def test_one_goal_at_a_time(self):

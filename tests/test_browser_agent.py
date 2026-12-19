@@ -117,13 +117,33 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(run.steps[1].outcome, "refused")
         self.assertEqual(run.result_status, "needs_input")
 
-    def test_dry_run_reads_but_never_acts(self):
+    def test_dry_run_does_not_open_or_modify_pages(self):
         run, b = make_run(mode="dry-run"), FakeBrowser()
         self.run_with(run, b, ("open", {"url": "https://x.com"}), ("click", {"id": 1}),
                       ("copy_image", {"id": 3}), ("done", {"summary": "x"}))
-        self.assertEqual([c[0] for c in b.calls], ["open"])
+        self.assertEqual(b.calls, [])
         self.clip.assert_not_called()
         self.assertFalse(run.steps[1].posted or run.steps[2].posted)
+
+    def test_authorization_bound_to_target(self):
+        run, b = make_run(), FakeBrowser()
+        def changed(*args):
+            b.rect = lambda tk: None
+            return True
+        step = run.new_step("1", "click")
+        ba.act(b, run, step, "click", {"id": 4}, True, True, changed)
+        self.assertFalse(b.calls)
+
+    def test_invalid_actions_and_sensitive_keys(self):
+        run, b = make_run(), FakeBrowser()
+        for action, args in [("open", {"url": "file:///example"}), ("open", {"url": "http://localhost"}),
+                             ("press", {"key": "Enter"}), ("press", {"key": "Unknown"}),
+                             ("click", {"id": True}), ("type", {"id": 2, "submit": "false"})]:
+            with self.subTest(action=action, args=args):
+                step = run.new_step("1", action)
+                ba.act(b, run, step, action, args, True, True, lambda *a: False)
+                self.assertFalse(step.posted)
+        self.assertFalse(b.calls)
 
     def test_missing_or_stale_ids_are_refused(self):
         run, b = make_run(), FakeBrowser()
@@ -207,6 +227,10 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(desktop.stop, run)
 
     async def test_browser_goal_runs_through_the_shared_confirmation_relay(self):
+        import tempfile
+        from harness import agentic
+        self.enterContext(patch.object(agentic, "MEMORY_FILE",
+                                      Path(self.enterContext(tempfile.TemporaryDirectory())) / "memory.jsonl"))
         self.enterContext(patch.object(desktop, "_active", None))
         self.enterContext(patch.object(ba, "available", lambda: True))
         b = FakeBrowser()
@@ -220,7 +244,7 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.02)
         self.assertEqual(run.confirmation["action"], 'click "Send feedback"')
-        desktop.answer(run, True)
+        desktop.answer(run, True, run.confirmation["id"])
         for _ in range(200):
             if run.state in ("done", "failed"):
                 break

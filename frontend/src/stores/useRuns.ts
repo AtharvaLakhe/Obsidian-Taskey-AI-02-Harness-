@@ -468,7 +468,9 @@ async function pullGoal(id: string) {
     const raw = await api.goal(id)
     if (get().goalId !== id) return
     const goal = acceptGoal(raw)
-    if (GOAL_DONE.has(goal.state)) {
+    if (goal.scheduled?.some((entry) => entry.state === 'scheduled')) {
+      delay = 10000
+    } else if (GOAL_DONE.has(goal.state)) {
       goalStream?.stop()
       goalStream = null
       return

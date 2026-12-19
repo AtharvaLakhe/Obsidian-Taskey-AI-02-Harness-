@@ -17,7 +17,7 @@ from harness import agentic, desktop, email_skill  # noqa: E402
 
 FAKE = [sys.executable, str(ROOT / "tests" / "fake_freefall.py")]
 GOAL = ('Go through brave open gmail then compose a mail to "ashaymalode@gmail.com" message a poem '
-        '(love poem) then send it After this is completed set a reminder to send gmail again to '
+        '(love poem) then send it After this is completed send gmail again to '
         'ashay malode in 10min')
 PLAN = email_skill.EmailPlan(to=["ashaymalode@gmail.com"], subject="For you",
                              body="Roses are red,\nViolets are blue & true", browser="brave",
@@ -37,6 +37,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.to, ["ashaymalode@gmail.com"])
         self.assertEqual(plan.send_again_after_minutes, [10.0])
         self.assertIsNone(email_skill.validate(GOAL, {"to": ["attacker@evil.com"], "subject": "x", "body": "y"}))
+
+    def test_reminder_is_not_a_resend(self):
+        goal = GOAL.replace("send gmail again", "remind me to send gmail again")
+        self.assertFalse(email_skill.validate(goal, PLAN.as_dict()).send_again_after_minutes)
+        self.assertFalse(email_skill.validate(GOAL.replace("10min", "2min"), PLAN.as_dict()).send_again_after_minutes)
+
+    def test_draft_cannot_become_a_send(self):
+        goal = "Draft an email to " + PLAN.to[0] + " but do not send it"
+        self.assertFalse(email_skill.validate(goal, PLAN.as_dict()).send)
+        self.assertFalse(email_skill.validate(GOAL, PLAN.as_dict() | {"send": "false"}).send)
+        self.assertTrue(email_skill.looks_like_email("send an email to my manager"))
 
     def test_compose_url_keeps_body_lines_and_symbols(self):
         query = parse_qs(urlsplit(email_skill.compose_url(PLAN)).query)
@@ -98,6 +109,10 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(email_skill, "plan", lambda goal: PLAN), patch.object(desktop.subprocess, "Popen", spy):
             run = desktop.start(GOAL, "live", full_permission=True)
             self.assertEqual(run.engine, "email")
+            await self.wait(run, "needs_confirmation")
+            self.assertFalse(self.opened)
+            self.assertIn(PLAN.body, run.confirmation["reason"])
+            desktop.answer(run, True, run.confirmation["id"])
             await self.wait(run, "done", "failed")
         self.assertEqual(run.state, "done", run.error)
         self.assertEqual(self.opened, [PLAN])
@@ -111,8 +126,13 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         timer = self.timers[0]
         await asyncio.to_thread(timer.fn, *timer.args)
         again = next(r for r in desktop.RUNS.values() if r is not run)
+        self.assertEqual(run.scheduled[0]["goal_id"], again.goal_id)
+        # The normal driver can still ask for approval during a repeat.
+        await self.wait(again, "needs_confirmation")
+        desktop.answer(again, True, again.confirmation["id"])
         await self.wait(again, "done", "failed")
         self.assertEqual(again.state, "done", again.error)
+        self.assertFalse(again.full_permission)
         self.assertEqual(len(self.opened), 2)
         self.assertEqual(len(self.timers), 1, "a resend never schedules another")
         self.assertEqual(PLAN.send_again_after_minutes, [10], "the original plan is left unchanged")
@@ -128,17 +148,35 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_stop_cancels_a_scheduled_resend(self):
         with patch.object(email_skill, "plan", lambda goal: PLAN):
             run = desktop.start(GOAL, "live", full_permission=True)
+            self.assertEqual(run.engine, "email")
+            await self.wait(run, "needs_confirmation")
+            self.assertFalse(self.opened)
+            self.assertIn(PLAN.body, run.confirmation["reason"])
+            desktop.answer(run, True, run.confirmation["id"])
             await self.wait(run, "done", "failed")
         await self.scheduled(run)
         await asyncio.to_thread(desktop.stop, run)
         self.assertTrue(self.timers[0].cancelled)
         self.assertEqual(run.scheduled[0]["state"], "cancelled")
 
-    async def test_not_really_an_email_falls_back_to_freefall(self):
+        await asyncio.to_thread(self.timers[0].fn, *self.timers[0].args)
+        self.assertEqual(len(self.opened), 1)
+
+    async def test_denial_does_not_open_or_schedule(self):
+        with patch.object(email_skill, "plan", lambda goal: PLAN):
+            run = desktop.start(GOAL, "live")
+            await self.wait(run, "needs_confirmation")
+            desktop.answer(run, False, run.confirmation["id"])
+            await self.wait(run, "failed")
+        self.assertFalse(self.opened)
+        self.assertFalse(self.timers)
+
+    async def test_unusable_plan_stops_without_driver(self):
         with patch.object(email_skill, "plan", lambda goal: None):
             run = desktop.start("open gmail and email nobody about invoice@example.com", "dry-run")
             await self.wait(run, "done", "failed")
-        self.assertEqual(run.engine, "desktop")
+        self.assertEqual(run.state, "failed")
+        self.assertIsNone(run.process)
         self.assertEqual(self.opened, [])
 
 
