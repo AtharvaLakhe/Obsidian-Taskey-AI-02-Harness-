@@ -54,16 +54,14 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         task = SimpleNamespace(hotels=[hotel], recommendations={}, approved_hotel_id="h",
                                requirements=Requirements(), checkout={}, explanation=[], route_order=[], require=lambda *_: None)
         with patch.object(main, "_task_or_404", return_value=task):
-            with patch.object(main, "DESKTOP", False):
-                response = await self.client.get("/api/task/test/summary.html")
-                self.assertEqual(response.status_code, 200)
-                self.assertNotIn("<script>", response.text)
-                self.assertIn("&lt;script&gt;", response.text)
-                self.assertNotIn("<a ", response.text)
-                self.assertIn("default-src 'none'", response.headers["content-security-policy"])
-                hotel.source_url = "https://example.org/"
-                self.assertIn('<a href="https://example.org/"', main.render_summary(task))
-
+            response = await self.client.get("/api/task/test/summary.html", headers={"X-Taskey-Token": main.SESSION_TOKEN})
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("<script>", response.text)
+            self.assertIn("&lt;script&gt;", response.text)
+            self.assertNotIn("<a ", response.text)
+            self.assertIn("default-src 'none'", response.headers["content-security-policy"])
+            hotel.source_url = "https://example.org/"
+            self.assertIn('<a href="https://example.org/"', main.render_summary(task))
     async def test_large_and_streamed_inputs(self):
         async def chunks():
             for _ in range(5):

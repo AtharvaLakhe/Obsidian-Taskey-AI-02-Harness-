@@ -134,6 +134,20 @@ class AgentLoopTests(unittest.TestCase):
         ba.act(b, run, step, "click", {"id": 4}, True, True, changed)
         self.assertFalse(b.calls)
 
+    def test_changed_enter_focus_and_typing_into_buttons_are_refused(self):
+        run, browser = make_run(), FakeBrowser()
+        def focus(tk):
+            return {"name": "Go", "identity": "original", "tag": "button", "type": "submit"}
+        browser.rect = focus
+        def changed(*_):
+            browser.rect = lambda tk: dict(focus(tk), identity="replacement")
+            return True
+        for action, args in [("press", {"key": "Enter"}), ("type", {"id": 4, "text": "ok"})]:
+            step = run.new_step("1", action)
+            ba.act(browser, run, step, action, args, True, True, changed)
+            self.assertFalse(step.posted)
+        self.assertFalse(browser.calls)
+
     def test_invalid_actions_and_sensitive_keys(self):
         run, b = make_run(), FakeBrowser()
         for action, args in [("open", {"url": "file:///example"}), ("open", {"url": "http://localhost"}),
