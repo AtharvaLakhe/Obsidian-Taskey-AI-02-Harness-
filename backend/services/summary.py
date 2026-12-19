@@ -110,6 +110,9 @@ def render_summary(task: Any) -> str:
                              if changed else ""),
         )
 
+    def _text(value: Any, fallback: str = "&mdash;") -> str:
+        return html.escape(str(value)) if value else fallback
+
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <title>Booking preparation summary &mdash; {html.escape(hotel.name)}</title>
 <style>{CSS}</style></head><body><div class="wrap">
@@ -119,12 +122,12 @@ def render_summary(task: Any) -> str:
 
 <section><h2>Booking details</h2><table>
 {_row("Provider", html.escape(hotel.provider))}
-{_row("Destination", html.escape(req.city or "&mdash;"))}
-{_row("Check-in", html.escape(req.check_in or "&mdash;"))}
-{_row("Check-out", html.escape(req.check_out or "&mdash;"))}
+{_row("Destination", _text(req.city))}
+{_row("Check-in", _text(req.check_in))}
+{_row("Check-out", _text(req.check_out))}
 {_row("Nights", req.nights or "&mdash;")}
 {_row("Guests", f"{req.guests or '&mdash;'} &middot; {req.rooms} room(s)")}
-{_row("Room type", html.escape(hotel.room_type or "&mdash;"))}
+{_row("Room type", _text(hotel.room_type))}
 {_row("Rating", f"{hotel.rating}/5 ({hotel.review_count:,} reviews)" if hotel.rating and hotel.review_count else "&mdash;")}
 {_row("Cancellation", html.escape(hotel.cancellation_policy or "Not stated"))}
 {_row("Data mode", hotel.data_mode.value.upper())}

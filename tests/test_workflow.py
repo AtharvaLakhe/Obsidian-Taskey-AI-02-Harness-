@@ -1,5 +1,6 @@
 """Phase 1 regression tests. No model, provider, or payment requests."""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -18,12 +19,12 @@ if (ROOT / ".cache/playwright").is_dir():
     os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / ".cache/playwright"))
 
 import main
-from automation import browser
+from automation import browser, checkout
 from automation.browser import CheckoutPreparer
 from services.profile import Profile
-from schemas.models import Hotel, Requirements, VerificationResult, WorkflowState as State
+from schemas.models import AgentStatus, Hotel, Requirements, VerificationResult, WorkflowState as State
 from services.events import bus
-from services.olostep import FETCHED_AT_KEY
+from services.olostep import CREDIT_ALLOWANCE, FETCHED_AT_KEY
 from workflows.orchestrator import orchestrator, runtime
 
 
@@ -147,6 +148,53 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             await self.post(action, body, 409)
         self.assertEqual(self.task.state, State.CANCELLED)
         self.assertEqual(len(self.events("task_cancelled")), 1)
+
+    async def test_stop_of_ended_task_leaves_checkout_run_untouched(self):
+        self.task.state = State.CHECKOUT_READY
+        self.task.checkout = {"checkout_id": "co_done", "state": "at_payment", "message": "At payment"}
+        checkout.RUNS["co_done"] = {"checkout_id": "co_done", "kind": "hotel", "state": "at_payment",
+                                    "message": "At payment"}
+        self.addCleanup(checkout.RUNS.pop, "co_done", None)
+        await self.post("stop", status=409)
+        self.assertEqual(self.task.state, State.CHECKOUT_READY)
+        self.assertEqual(checkout.RUNS["co_done"]["state"], "at_payment")
+        self.assertFalse(bus.history("co_done"))
+
+    async def test_stopping_a_checkout_run_twice_emits_cancel_once(self):
+        self.task.state = State.RESEARCHING
+        await checkout.stop_run("co_twice")
+        await checkout.stop_run("co_twice")
+        self.assertEqual(checkout.RUNS["co_twice"]["state"], "stopped")
+        cancelled = [e for e in bus.history("co_twice") if e.event_type == "task_cancelled"]
+        self.assertEqual(len(cancelled), 1)
+        checkout.RUNS.pop("co_twice", None)
+
+    async def test_checkout_worker_crash_is_reported_as_failed(self):
+        class Broken:
+            provider = "Booking.com"
+
+            async def run(self, headless=False):
+                raise RuntimeError("driver exploded")
+
+        checkout.RUNS["co_broken"] = {"checkout_id": "co_broken", "kind": "hotel", "state": "running"}
+        self.addCleanup(checkout.RUNS.pop, "co_broken", None)
+        result = await checkout._run("co_broken", Broken(), None)
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("driver exploded", result["message"])
+        self.assertEqual(checkout.RUNS["co_broken"]["state"], "failed")
+        failed = [e for e in bus.history("co_broken") if e.event_type == "checkout_failed"]
+        self.assertEqual(len(failed), 1)
+
+    async def test_health_reports_saved_credit_usage(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        usage = folder / "olostep_usage.json"
+        usage.write_text(json.dumps({"credits_used": 42}), encoding="utf-8")
+        with patch("services.olostep.USAGE_FILE", usage):
+            response = await self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["olostep"]
+        self.assertEqual(data["credits_used"], 42)
+        self.assertEqual(data["credits_remaining"], max(CREDIT_ALLOWANCE - 42, 0))
 
     async def test_only_safe_stages_pause_and_resume_to_same_stage(self):
         for stage in (State.RESEARCHING, State.ANALYZING, State.VERIFYING):
@@ -413,6 +461,29 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.task.state, State.CANCELLED)
         self.assertFalse(self.events("checkout_ready"))
 
+    async def test_failed_search_leaves_no_agent_running(self):
+        self.task.state = State.UNDERSTANDING
+
+        async def boom(task):
+            await orchestrator._agent_start(task, "research", "Searching available hotel providers")
+            raise RuntimeError("provider exploded")
+
+        with patch.object(orchestrator, "_research", boom):
+            await orchestrator.run_pipeline(self.task)
+        self.assertEqual(self.task.state, State.FAILED)
+        self.assertIn("provider exploded", self.task.error)
+        self.assertEqual(self.task.agents["orchestrator"].status, AgentStatus.FAILED)
+        self.assertEqual(self.task.agents["research"].status, AgentStatus.FAILED)
+        self.assertFalse(any(a.status in (AgentStatus.RUNNING, AgentStatus.WAITING)
+                             for a in self.task.agents.values()))
+        failed = [e for e in bus.history(self.task.id)
+                  if e.event_type == "state_changed" and e.data.get("to") == "FAILED"]
+        self.assertTrue(failed)
+        self.assertTrue(all(e.status == "failed" for e in failed))
+        snap = (await self.client.get(self.url)).json()
+        self.assertEqual(snap["state"], "FAILED")
+        self.assertFalse(any(a["status"] in ("running", "waiting") for a in snap["agents"]))
+
     async def open_ui(self, *, restore=True):
         """Serve the built frontend and the real ASGI control routes in memory."""
         self.enterContext(patch.dict(main.credentials._session, OLOSTEP_API_KEY="fixture" if restore else "",
@@ -524,6 +595,27 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         await page.get_by_text("No eligible properties", exact=True).wait_for()
         self.assertEqual(len(self.events("approval_rejected")), 2)
         self.assertFalse(await page.get_by_role("button", name="Preview provider page").count())
+        self.assertFalse(self.errors)
+
+    async def test_ui_failed_search_does_not_count_as_running(self):
+        self.task.state = State.FAILED
+        self.task.error = "RuntimeError: provider exploded"
+        self.task.agents["orchestrator"].status = AgentStatus.FAILED
+        # Even a stale snapshot with a running agent must not look active after a reload.
+        self.task.agents["research"].status = AgentStatus.RUNNING
+        page = await self.open_ui()
+        dialogs = []
+
+        async def on_dialog(dialog):
+            dialogs.append(dialog.message)
+            await dialog.dismiss()
+
+        page.on("dialog", lambda d: asyncio.ensure_future(on_dialog(d)))
+        await page.get_by_text("Run failed", exact=True).wait_for()
+        await page.get_by_role("button", name="Travel", exact=True).click()
+        await page.get_by_role("heading", name="Where to next?").wait_for()
+        self.assertEqual(dialogs, [])
+        self.assertEqual(self.task.state, State.FAILED)
         self.assertFalse(self.errors)
 
     async def test_ui_stop_during_checkout_never_shows_ready_or_summary(self):

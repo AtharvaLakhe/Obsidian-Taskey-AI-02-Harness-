@@ -87,7 +87,16 @@ def plan(goal: str) -> EmailPlan | None:
         timeout=60,
     )
     response.raise_for_status()
-    data = json.loads(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+    # A blocked or empty Gemini reply has no candidates/content; treat any
+    # unreadable reply as "no plan" instead of crashing the goal thread.
+    try:
+        payload = response.json()
+        text = payload["candidates"][0]["content"]["parts"][0]["text"]
+        data = json.loads(text)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        return None
+    if not isinstance(data, dict):
+        return None
     return validate(goal, data)
 
 

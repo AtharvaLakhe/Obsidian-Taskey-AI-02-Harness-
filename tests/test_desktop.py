@@ -7,8 +7,9 @@ import asyncio
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -125,6 +126,42 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             desktop.answer(run, True, None)
         self.assertEqual(err.exception.status_code, 409)
 
+    async def test_answer_without_a_driver_process_is_refused_cleanly(self):
+        run = desktop.GoalRun(goal_id="g_noproc", goal="test", mode="live", milestones=["test"],
+                              engine="desktop", model="gemini:test")
+        run.state = "needs_confirmation"
+        run.confirmation = {"id": 1, "action": "click Send", "reason": "sends the email",
+                            "step_id": "1.1", "target_unknown": True,
+                            "asked_at": datetime.now(timezone.utc).isoformat(), "expires_in_s": 60}
+        with self.assertRaises(HTTPException) as err:
+            desktop.answer(run, True, 1)
+        self.assertEqual(err.exception.status_code, 409)
+        self.assertEqual(run.state, "needs_confirmation")
+        self.assertIsNotNone(run.confirmation)
+
+    async def test_stop_handles_a_driver_that_cannot_be_terminated(self):
+        run = desktop.GoalRun(goal_id="g_unstoppable", goal="test", mode="live", milestones=["test"],
+                              engine="desktop", model="gemini:test")
+        run.state = "running"
+        run.process = Mock()
+        run.process.poll.return_value = None
+        run.process.stdin = None
+        run.process.terminate.side_effect = OSError("access denied")
+        run.process.kill.side_effect = OSError("access denied")
+        run.process.wait.side_effect = desktop.subprocess.TimeoutExpired("freefall", 5)
+        await asyncio.to_thread(desktop.stop, run)
+        self.assertEqual(run.state, "stopped")
+
+    async def test_completed_update_with_no_milestones_finishes_cleanly(self):
+        self.enterContext(patch.object(desktop, "_loop", asyncio.get_running_loop()))
+        run = desktop.GoalRun(goal_id="g_empty", goal="Do the thing", mode="dry-run",
+                              milestones=[], engine="desktop", model="gemini:test")
+        run.state = "needs_input"
+        desktop.RUNS[run.goal_id] = run
+        await desktop.continue_goal(run.goal_id, desktop.Clarification(completed=True))
+        self.assertEqual(run.state, "done")
+        self.assertEqual(run.result_status, "done")
+
     async def test_one_goal_at_a_time(self):
         run = desktop.start("hang here", "live")
         await self.wait(run, "needs_confirmation")
@@ -145,6 +182,60 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(run.process.poll(), "freefall process must exit on stop")
         typed = next(s for s in run.steps if s.command.startswith("type"))
         self.assertFalse(typed.posted)
+
+    async def test_stop_while_email_waits_for_review_releases_the_desktop(self):
+        from harness import email_skill
+        plan = email_skill.EmailPlan(to=["a@b.com"], subject="Hi", body="Hello", send=True)
+        self.enterContext(patch.object(email_skill, "plan", lambda goal: plan))
+        self.enterContext(patch.object(email_skill, "open_compose", lambda p: None))
+        self.enterContext(patch.object(desktop.time, "sleep", lambda s: None))
+        run = desktop.start("Send an email to a@b.com saying hello", "live")
+        await self.wait(run, "needs_confirmation")
+        self.assertEqual(run.confirmation["action"], 'Send a@b.com: "Hi"')
+        await asyncio.to_thread(desktop.stop, run)
+        await self.wait(run, "stopped")
+        await asyncio.sleep(0.1)
+        self.assertEqual(run.state, "stopped")
+        self.assertIsNone(desktop._active, "the single-goal lock must be released")
+        self.assertEqual(len(self.events(run, "goal_stopped")), 1)
+        # A second stop or finish must not publish the end twice.
+        await asyncio.to_thread(desktop.stop, run)
+        await asyncio.to_thread(desktop._finish, run, None)
+        await asyncio.sleep(0.02)
+        self.assertEqual(len(self.events(run, "goal_stopped")), 1)
+        # Another goal can start right away.
+        next_run = desktop.start("open notepad", "dry-run")
+        await self.wait(next_run, "done", "failed")
+        self.assertEqual(next_run.state, "done")
+
+    async def test_stop_while_email_waits_for_gmail_releases_the_desktop(self):
+        import threading
+        from harness import email_skill
+        entered, release = threading.Event(), threading.Event()
+        plan = email_skill.EmailPlan(to=["a@b.com"], subject="Hi", body="Hello", send=True)
+
+        def slow_open(_plan):
+            entered.set()
+            release.wait(2)
+
+        self.enterContext(patch.object(email_skill, "plan", lambda goal: plan))
+        self.enterContext(patch.object(email_skill, "open_compose", slow_open))
+        self.enterContext(patch.object(desktop.time, "sleep", lambda s: None))
+        run = desktop.start("Send an email to a@b.com saying hello", "live")
+        await self.wait(run, "needs_confirmation")
+        desktop.answer(run, True, run.confirmation["id"])
+        for _ in range(300):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        self.assertTrue(entered.is_set(), "email flow never reached the compose step")
+        stopper = asyncio.create_task(asyncio.to_thread(desktop.stop, run))
+        await asyncio.sleep(0.05)
+        release.set()
+        await stopper
+        await self.wait(run, "stopped")
+        self.assertEqual(run.state, "stopped")
+        self.assertIsNone(desktop._active)
 
     async def test_unverified_result_is_not_reported_as_done(self):
         run = desktop.start("unverified email", "live")

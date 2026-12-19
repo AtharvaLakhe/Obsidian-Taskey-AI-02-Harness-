@@ -113,7 +113,7 @@ export const api = {
   stop: (id: string) => request<TaskSnapshot>(`/task/${id}/stop`, { method: 'POST' }),
 
   setDataMode: (mode: DataMode) =>
-    request<{ mode: DataMode }>('/data-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
+    request<{ data_mode: DataMode }>('/data-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
 
   summaryUrl: (id: string) => withToken(`${BASE}/task/${id}/summary.html`),
 

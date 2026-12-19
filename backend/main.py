@@ -39,9 +39,9 @@ from automation import checkout  # noqa: E402
 from harness.runtime import runtime  # noqa: E402
 from schemas.models import Requirements, WorkflowState  # noqa: E402
 from services.events import bus  # noqa: E402
-from services.olostep import OlostepClient  # noqa: E402
+from services.olostep import OlostepClient, app_credits_used  # noqa: E402
 from services.summary import render_summary  # noqa: E402
-from workflows.orchestrator import Task, WorkflowConflict, orchestrator  # noqa: E402
+from workflows.orchestrator import ALLOWED_STATES, Task, WorkflowConflict, orchestrator  # noqa: E402
 from workflows.trip import router as trip_router  # noqa: E402
 from services.ask import router as ask_router  # noqa: E402
 from harness import desktop  # noqa: E402
@@ -194,7 +194,7 @@ async def health() -> dict[str, Any]:
         "runtime": info.__dict__,
         "olostep": {
             "configured": probe.configured,
-            "credits_used": 0,
+            "credits_used": app_credits_used(),
             "credits_remaining": probe.credits_remaining,
         },
         "gemini": {"configured": bool(credentials.get("GEMINI_API_KEY"))},
@@ -316,6 +316,36 @@ async def approve(task_id: str, body: ApproveRequest) -> dict[str, Any]:
     return task.snapshot()
 
 
+async def _checkout_ready(task: Task, result: dict[str, Any]) -> None:
+    await orchestrator._set_state(task, WorkflowState.CHECKOUT_READY)
+    await orchestrator._checkpoint(task, "CP08", hotel=result.get("hotel_name") or "", boundary=True)
+    await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "checkout_ready",
+                   result.get("message") or "Payment page reached. Finish payment in that window.",
+                   status="completed", provider=result.get("provider"), data=result)
+
+
+@api.post("/task/{task_id}/confirm-price")
+async def confirm_price(task_id: str) -> dict[str, Any]:
+    """Accept the live price found on the provider's payment page and finish checkout."""
+    task = _task_or_404(task_id)
+    task.require(WorkflowState.WAITING_FOR_USER)
+    co = task.checkout
+    quote = co.get("quoted_price")
+    hotel = next((h for h in task.hotels if h.id == task.approved_hotel_id), None)
+    if (not co.get("price_changed") or co.get("needs_manual_takeover") or co.get("state") != "at_payment"
+            or not task.guard or not task.guard.at_payment or task.guard.emergency_stopped
+            or hotel is None or type(quote) not in (int, float)
+            or not math.isfinite(quote) or quote <= 0):
+        raise WorkflowConflict("There is no changed price waiting for confirmation")
+    extra = (hotel.effective_total or 0) - (hotel.base_price or 0)
+    limit = task.requirements.budget_total
+    if limit and quote + extra > limit:
+        raise HTTPException(409, "The new price is over your trip budget, so it cannot be confirmed.")
+    co["price_confirmed_by_user"] = True
+    await _checkout_ready(task, co)
+    return task.snapshot()
+
+
 async def _prepare_checkout(task: Task) -> None:
     """Real checkout for the approved hotel: Booking.com up to its payment page.
 
@@ -336,11 +366,15 @@ async def _prepare_checkout(task: Task) -> None:
         if result.get("error"):
             raise RuntimeError(result["error"])
         if result["state"] == "at_payment" and task.guard.at_payment and not task.guard.emergency_stopped:
-            await orchestrator._set_state(task, WorkflowState.CHECKOUT_READY)
-            await orchestrator._checkpoint(task, "CP08", hotel=result["hotel_name"], boundary=True)
-            await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "checkout_ready",
-                           result["message"], status="completed",
-                           provider=result["provider"], data=result)
+            if result.get("price_changed") and not result.get("price_confirmed_by_user"):
+                # The live total differs from research time: ask the user before calling
+                # checkout ready. The browser stays open on the payment page.
+                await orchestrator._set_state(task, WorkflowState.WAITING_FOR_USER)
+                await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_paused",
+                               "Booking.com now shows a different stay total. Review the new price before continuing.",
+                               status="waiting", provider=result["provider"], data=result)
+                return
+            await _checkout_ready(task, result)
             return
         await orchestrator._set_state(task, WorkflowState.WAITING_FOR_USER)
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "task_paused",
@@ -372,7 +406,10 @@ async def resume(task_id: str) -> dict[str, Any]:
 @api.post("/task/{task_id}/stop")
 async def stop(task_id: str) -> dict[str, Any]:
     task = _task_or_404(task_id)
-    if checkout_id := (task.checkout or {}).get("checkout_id"):
+    # Check before any side effect: a refused stop must not change the checkout run.
+    if not task.stopped and WorkflowState.CANCELLED not in ALLOWED_STATES[task.state]:
+        raise WorkflowConflict("This task has already ended")
+    if not task.stopped and (checkout_id := (task.checkout or {}).get("checkout_id")):
         await checkout.stop_run(checkout_id)
     await orchestrator.stop(task)
     return {**task.snapshot(), "stopped": True}

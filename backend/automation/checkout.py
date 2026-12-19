@@ -47,10 +47,26 @@ def _emitter(checkout_id: str, provider: str, also: str | None = None):
 
 
 async def _run(checkout_id: str, preparer: Any, also: str | None) -> dict[str, Any]:
-    emit = _emitter(checkout_id, getattr(preparer, "provider", None)
-                    or getattr(getattr(preparer, "hotel", None), "provider", ""), also)
+    provider = (getattr(preparer, "provider", None)
+                or getattr(getattr(preparer, "hotel", None), "provider", ""))
+    emit = _emitter(checkout_id, provider, also)
     await emit("checkout_started", "Opening the provider's booking page", {"checkout_id": checkout_id})
-    result = await preparer.run(headless=headless())
+    try:
+        result = await preparer.run(headless=headless())
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # A crash inside the driver must end the run visibly. Leaving the old
+        # "running" entry would make the UI wait on a worker that no longer exists.
+        result = {
+            "checkout_id": checkout_id, "kind": RUNS.get(checkout_id, {}).get("kind", "hotel"),
+            "state": "failed", "message": f"Checkout stopped: {type(exc).__name__}: {exc}",
+            "error": f"{type(exc).__name__}: {exc}", "provider": provider,
+            "quoted_price": None, "price_changed": False, "needs_manual_takeover": False,
+            "filled_fields": [], "steps": [], "screenshots": [], "at_payment": False,
+            "boundary_reached": False, "final_url": None, "url": None,
+            "payment_submitted": False, "reservation_created": False,
+        }
     if RUNS.get(checkout_id, {}).get("state") == "stopped":
         return RUNS[checkout_id]
     RUNS[checkout_id] = result
@@ -121,6 +137,8 @@ async def stop_run(checkout_id: str) -> None:
     if (worker := WORKERS.get(checkout_id)) and not worker.done():
         worker.cancel()
     run = RUNS.setdefault(checkout_id, {"checkout_id": checkout_id})
+    if run.get("state") == "stopped":
+        return
     run.update(state="stopped", message="Stopped. Nothing was paid or booked.",
                payment_submitted=False, reservation_created=False)
     await bus.emit(checkout_id, "checkout", "Checkout Agent", "task_cancelled",

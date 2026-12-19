@@ -319,7 +319,10 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
               : a.findings
           return {
             ...a,
-            status: forced ?? (e.status as AgentStatus | undefined) ?? a.status,
+            // Only agent lifecycle events change an agent's status. Other events (state
+            // changes, Olostep calls, findings) carry a status for their own use and
+            // must not mark a working agent as completed or failed.
+            status: forced ?? a.status,
             current_task: e.event_type === 'agent_completed' ? null : e.message,
             started_at: e.event_type === 'agent_started' ? e.timestamp : a.started_at,
             completed_at: e.event_type === 'agent_completed' ? e.timestamp : a.completed_at,

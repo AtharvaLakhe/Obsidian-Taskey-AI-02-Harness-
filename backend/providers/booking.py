@@ -34,8 +34,8 @@ _RE = {
     "scored": re.compile(r"Scored\s+(\d+(?:\.\d+)?)"),
     "reviews": re.compile(r"([\d,]+)\s+reviews?"),
     "location_score": re.compile(r"Location\s+(\d+(?:\.\d+)?)"),
-    "distance_mi": re.compile(r"([\d.]+)\s*miles?\s*from\s*centre", re.I),
-    "distance_km": re.compile(r"([\d.]+)\s*km\s*from\s*centre", re.I),
+    "distance_mi": re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*miles?\s*from\s*centre", re.I),
+    "distance_km": re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*km\s*from\s*centre", re.I),
     "airport_distance": re.compile(
         r"(\d+(?:\.\d+)?)\s*(km|miles?|m)\s+(?:from|to)\s+[^()\n]{0,70}\bairport\b", re.I),
     "stars": re.compile(r"^\s*([1-5])[- ]stars?(?: hotel)?\s*$", re.M | re.I),
@@ -201,10 +201,10 @@ def parse_search_markdown(
             missing.append("price_requires_member_sign_in")
 
         distance_km: dict[str, float] = {}
-        if (mi := _first("distance_mi", block)) is not None:
-            distance_km["city_centre"] = round(float(mi) * 1.60934, 2)
-        elif (km := _first("distance_km", block)) is not None:
-            distance_km["city_centre"] = float(km)
+        if (mi := _num(_first("distance_mi", block))) is not None:
+            distance_km["city_centre"] = round(mi * 1.60934, 2)
+        elif (km := _num(_first("distance_km", block))) is not None:
+            distance_km["city_centre"] = km
         if req.near_airport and (distance := _RE["airport_distance"].search(block)):
             unit = distance[2].lower()
             scale = 1.60934 if unit.startswith("mile") else 0.001 if unit == "m" else 1

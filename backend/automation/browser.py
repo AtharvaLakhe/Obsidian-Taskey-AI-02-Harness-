@@ -203,10 +203,10 @@ class CheckoutPreparer(_Recorder):
         if self.profile is None:
             return self._result(needs_user="Add your traveller details in Settings first.")
 
-        session = await sessions.open(self.checkout_id, headless)
-        page = session.page
         keep_open = True
         try:
+            session = await sessions.open(self.checkout_id, headless)
+            page = session.page
             await self.emit("browser_opened", f"Opened a private browser window for {self.hotel.provider}",
                             {"provider": self.hotel.provider, "checkout_id": self.checkout_id})
 
@@ -561,8 +561,8 @@ class HandoffPreparer(_Recorder):
         if not url:
             self.state, self.message = "failed", "This option has no trusted booking link."
             return self._result()
-        session = await sessions.open(self.checkout_id, headless)
         try:
+            session = await sessions.open(self.checkout_id, headless)
             await self.emit("browser_opened", f"Opened a private browser window for {self.provider}",
                             {"provider": self.provider, "checkout_id": self.checkout_id})
             await self._load(session.page, url)

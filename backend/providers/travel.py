@@ -67,6 +67,24 @@ def airports():
     cities.update({"delhi": "DEL", "new delhi": "DEL", "mumbai": "BOM", "goa": "GOI",
                    "bangalore": "BLR", "bengaluru": "BLR", "kolkata": "CCU", "hyderabad": "HYD",
                    "chennai": "MAA", "pune": "PNQ", "dubai": "DXB", "singapore": "SIN"})
+    # Cities with several airports are ambiguous above: use each city's main airport.
+    cities.update({
+        "london": "LHR", "paris": "CDG", "new york": "JFK", "berlin": "BER", "tokyo": "HND",
+        "rome": "FCO", "milan": "MXP", "madrid": "MAD", "barcelona": "BCN", "lisbon": "LIS",
+        "moscow": "SVO", "istanbul": "IST", "athens": "ATH", "vienna": "VIE", "zurich": "ZRH",
+        "geneva": "GVA", "brussels": "BRU", "prague": "PRG", "warsaw": "WAW", "budapest": "BUD",
+        "dublin": "DUB", "oslo": "OSL", "stockholm": "ARN", "helsinki": "HEL",
+        "shanghai": "PVG", "beijing": "PEK", "seoul": "ICN", "osaka": "KIX",
+        "bangkok": "BKK", "jakarta": "CGK", "kuala lumpur": "KUL", "doha": "DOH",
+        "abu dhabi": "AUH", "tel aviv": "TLV", "cairo": "CAI", "nairobi": "NBO",
+        "johannesburg": "JNB", "cape town": "CPT", "lagos": "LOS",
+        "washington": "IAD", "chicago": "ORD", "houston": "IAH", "dallas": "DFW",
+        "miami": "MIA", "orlando": "MCO", "denver": "DEN", "seattle": "SEA",
+        "san francisco": "SFO", "los angeles": "LAX", "boston": "BOS", "detroit": "DTW",
+        "toronto": "YYZ", "montreal": "YUL", "vancouver": "YVR",
+        "sydney": "SYD", "melbourne": "MEL", "auckland": "AKL",
+        "sao paulo": "GRU", "rio de janeiro": "GIG", "mexico city": "MEX",
+    })
     return codes, cities
 
 
@@ -173,16 +191,25 @@ def restaurants(doc):
 
 
 def flights(doc, q, fetched):
-    route = f"{airport(q.origin)[1]}/{airport(q.destination)[1]}"
+    start, end = airport(q.origin), airport(q.destination)
+    if not start or not end:
+        return
+    route = f"{start[1]}/{end[1]}"
     fares = {}
     script = doc.select_one("#__NEXT_DATA__")
     if script:
         page = json.loads(script.get_text())["props"]["pageProps"]
         for item in page.get("outlookData") or []:
-            if not item.get("fare"):
+            if not isinstance(item, dict) or not item.get("fare"):
                 continue
-            day = datetime.strptime(item["date"], "%d%m%Y").date()
-            fares[day] = (int(item["fare"]), f"{item.get('airline') or ''} {item.get('flightNumber') or ''}".strip())
+            try:
+                day = datetime.strptime(str(item.get("date") or ""), "%d%m%Y").date()
+                fare = int(float(str(item["fare"]).replace(",", "")))
+            except (TypeError, ValueError):
+                continue
+            if fare <= 0:
+                continue
+            fares[day] = (fare, f"{item.get('airline') or ''} {item.get('flightNumber') or ''}".strip())
     # Some responses have the visible calendar only. Resolve the year against
     # the fetch timestamp, including December to January rollovers.
     for row in doc.select("tr"):
@@ -233,7 +260,7 @@ def prepare_options(result, q, doc):
         rows.sort(key=lambda row: -row["rating"])
         result["basis"] = "Google Maps does not confirm table availability or prices."
 
-    eligible, excluded = [], []
+    eligible, excluded, over = [], [], []
     for row in rows:
         price = None
         if q.category == "Flights":
@@ -245,25 +272,35 @@ def prepare_options(result, q, doc):
             price = route_fare
         row["price"] = price
         row["amount"] = price * q.people if price else None
-        if row["amount"] is not None and q.budget_total is not None and row["amount"] > q.budget_total:
-            row["over_by"] = row["amount"] - q.budget_total
-            excluded.append(row["amount"])
-            continue
         row["provider"] = PROVIDER_OF.get(q.category, "")
         row["book_url"] = row.get("url")
         row["bookable"] = q.category in KIND_OF and bool(row.get("url"))
         row["kind"] = KIND_OF.get(q.category)
         row["currency"] = "INR"
+        if row["amount"] is not None and q.budget_total is not None and row["amount"] > q.budget_total:
+            row["over_by"] = row["amount"] - q.budget_total
+            excluded.append(row["amount"])
+            over.append(row)
+            continue
         eligible.append(row)
-    result["items"] = eligible
     if not eligible and excluded:
+        result["items"] = []
         result["notice"] = notices.over_budget(min(excluded), q.budget_total)
         return
+    # Options within budget come first. Over-budget options stay visible and are
+    # marked with over_by; they are never auto-selected.
+    result["items"] = eligible + over
+    notes: list[str] = []
+    if over:
+        notes.append(f"{len(over)} option{'s' if len(over) != 1 else ''} over your "
+                     f"₹{q.budget_total:,.0f} budget {'are' if len(over) != 1 else 'is'} marked.")
     if not eligible and q.category == "Flights":
         result["notice"] = "ixigo has no fare for your exact date. Try changing the departure date."
         return
     if result["recorded"]:
-        result["notice"] = "Recorded results. Prices may have changed - search live before booking."
+        notes.append("Recorded results. Prices may have changed - search live before booking.")
+    if notes:
+        result["notice"] = " ".join(notes)
     if q.auto_book and eligible and eligible[0]["bookable"]:
         result["best_option"] = 0
 

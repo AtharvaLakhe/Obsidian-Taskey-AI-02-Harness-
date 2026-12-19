@@ -49,6 +49,37 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(email_skill.validate(GOAL, PLAN.as_dict() | {"send": "false"}).send)
         self.assertTrue(email_skill.looks_like_email("send an email to my manager"))
 
+    def test_malformed_gemini_reply_returns_no_plan(self):
+        class Response:
+            def __init__(self, data):
+                self.data = data
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self.data
+
+        for data in ({}, {"candidates": []}, {"candidates": [{"content": {"parts": []}}]},
+                     {"candidates": [{"finishReason": "SAFETY"}]},
+                     {"candidates": [{"content": {"parts": [{"text": "not json"}]}}]},
+                     {"candidates": [{"content": {"parts": [{"text": "[1, 2]"}]}}]}):
+            with self.subTest(data=data), patch.object(email_skill.httpx, "post", return_value=Response(data)):
+                self.assertIsNone(email_skill.plan(GOAL))
+
+    def test_odd_field_shapes_do_not_crash(self):
+        self.assertIsNone(email_skill.validate(GOAL, {"to": None, "body": "x"}))
+        self.assertIsNone(email_skill.validate(GOAL, {"to": "ashaymalode@gmail.com", "body": "x"}))
+        self.assertIsNone(email_skill.validate(GOAL, {"to": ["ashaymalode@gmail.com"], "body": None}))
+        self.assertIsNone(email_skill.validate(GOAL, {"to": ["ashaymalode@gmail.com"], "subject": None,
+                                                      "body": "Hi"}))
+        self.assertIsNone(email_skill.validate(GOAL, []))
+        plan = email_skill.validate(GOAL, {"to": ["ashaymalode@gmail.com"], "subject": "Hi",
+                                           "body": "Hello", "send": "false",
+                                           "send_again_after_minutes": "10"})
+        self.assertFalse(plan.send)
+        self.assertEqual(plan.send_again_after_minutes, [])
+
     def test_compose_url_keeps_body_lines_and_symbols(self):
         query = parse_qs(urlsplit(email_skill.compose_url(PLAN)).query)
         self.assertEqual(query["to"], ["ashaymalode@gmail.com"])

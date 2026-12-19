@@ -63,6 +63,7 @@ export function CheckoutScreen() {
             Taskey fills your traveller profile on the provider&rsquo;s own site and stops at the payment page.
           </p>
         </div>
+        <PriceChangeCard />
         <div className="grid items-start gap-5 lg:grid-cols-[1.25fr_1fr]">
           <Panel className="px-5 py-5">
             {run ? (

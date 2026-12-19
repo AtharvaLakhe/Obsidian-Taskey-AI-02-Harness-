@@ -349,7 +349,9 @@ function patchTripAgent(e: AppEvent) {
     agent_completed: 'completed',
     agent_failed: 'failed',
   }
-  const status = map[e.event_type] ?? (e.status as AgentStatus | undefined)
+  // Only lifecycle events change status; Olostep calls and findings carry their own
+  // status and must not mark a working leg or stay agent as finished.
+  const status = map[e.event_type]
   set((s) => {
     const log = e.agent_id
       ? { ...s.tripLog, [e.agent_id]: [...(s.tripLog[e.agent_id] ?? []), e].slice(-60) }

@@ -54,8 +54,14 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.headers["cache-control"], "no-store")
                     self.assertIn(TITLE, response.text)
+                    self.assertNotIn("<title>Taskey · Desktop agent</title>", response.text)
                     self.assertIn('name="taskey-token"', response.text)
                     self.assertIn('name="taskey-desktop"', response.text)
+                # A page without any title still gets the desktop title.
+                (web / "index.html").write_text("<head></head>", encoding="utf8")
+                response = await client.get("/")
+                self.assertIn(f"<title>{TITLE}</title>", response.text)
+                self.assertIn('name="taskey-desktop"', response.text)
 
     def test_window_open_without_websockets_or_heartbeats(self):
         life = WindowLifetime()

@@ -57,14 +57,28 @@ DATE_RE = re.compile(
     rf"|\b(?P<dm>(\d{{1,2}}){ORD}(?:\s*(?:-|–|to|until|till)\s*(\d{{1,2}}){ORD})?\s+(?:of\s+)?{MONTH}\b(?:,?\s*(\d{{4}}))?)"
     rf"|\b(?P<md>{MONTH}\s+(\d{{1,2}}){ORD}\b(?:\s*(?:-|–|to|until|till)\s*(\d{{1,2}}){ORD}\b)?(?:,?\s*(\d{{4}}))?)"
     rf"|\b(?P<rel>day after tomorrow|tomorrow|today|tonight)\b"
-    rf"|\b(?:next|this|on|coming)\s+(?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+    rf"|\b(?:next|this|on|coming)\s+(?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+    rf"|\bin\s+(?P<span>\d{{1,2}}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a|an)\s+"
+    rf"(?P<unit>days?|weeks?|months?|years?)\b"
+    rf"|\bnext\s+(?P<next_unit>week|month|year)\b",
     re.I,
 )
 WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
+NUMBER_WORDS = {**WORDS, "ten": 10, "eleven": 11, "twelve": 12}
+BUDGET_RE = re.compile(
+    r"(?:₹|rs\.?|inr)\s*([\d,]{3,9})\b|\bbudget(?:\s+of|\s+is)?\s*(?:₹|rs\.?|inr)?\s*([\d,]{3,9})\b",
+    re.I,
+)
 
 
 def _month(name: str) -> int:
     return [m.casefold() for m in calendar.month_abbr].index(name[:3].casefold())
+
+
+def _add_months(day: date, months: int) -> date:
+    index = day.month - 1 + months
+    year, month = day.year + index // 12, index % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
 def _day(year: int | None, month: int, day: int, today: date) -> date | None:
@@ -109,7 +123,33 @@ def parse_dates(text: str, today: date | None = None) -> list[date]:
             target = list(calendar.day_name).index(m["wd"].title())
             ahead = (target - today.weekday()) % 7 or 7
             found.append(today + timedelta(days=ahead))
+        elif m["span"]:
+            raw = m["span"].casefold()
+            amount = int(raw) if raw.isdigit() else 1 if raw in ("a", "an") else NUMBER_WORDS.get(raw)
+            unit = m["unit"].casefold().rstrip("s")
+            if amount:
+                if unit == "day":
+                    found.append(today + timedelta(days=amount))
+                elif unit == "week":
+                    found.append(today + timedelta(weeks=amount))
+                elif unit == "month":
+                    found.append(_add_months(today, amount))
+                else:
+                    found.append(_add_months(today, amount * 12))
+        elif m["next_unit"]:
+            unit = m["next_unit"].casefold()
+            found.append(today + timedelta(weeks=1) if unit == "week" else
+                         _add_months(today, 12 if unit == "year" else 1))
     return [d for d in found if d]
+
+
+def parse_budget(text: str) -> int | None:
+    """The rupee limit the text states, if any."""
+    m = BUDGET_RE.search(text)
+    if not m:
+        return None
+    raw = (m[1] or m[2]).replace(",", "")
+    return int(raw) if raw.isdigit() and int(raw) > 0 else None
 
 
 def parse_travellers(text: str) -> int | None:
@@ -225,6 +265,9 @@ async def ask(text: str) -> dict[str, Any]:
         fields = {"category": "Flights" if route == "flight" else "Trains", "origin": origin,
                   "destination": destination, "day": dates[0].isoformat() if dates else None,
                   "people": travellers or 1}
+        budget_total = parse_budget(text)
+        if budget_total:
+            fields["budget_total"] = budget_total
         missing = [k for k in ("origin", "destination", "day") if not fields[k]]
         try:
             out["search"] = Search.model_validate(fields).model_dump(mode="json")
@@ -242,11 +285,10 @@ async def ask(text: str) -> dict[str, Any]:
                  else "flight" if re.search(r"\bfl(?:y|ights?)\b", t) else
                  "fastest" if "fastest" in t else "cheapest")
     each = re.search(r"\b(\d{1,2})\s*nights?\s*(?:each|per|in each|everywhere)\b", text, re.I)
-    budget = re.search(r"(?:₹|rs\.?|inr|budget(?: of)?)\s*([\d,]{4,9})\b", text, re.I)
+    budget_total = parse_budget(text)
     prefs = {"origin": origin, "travellers": travellers or 1, "transport": transport,
              "default_nights": int(each[1]) if each and 1 <= int(each[1]) <= 30 else 2,
-             "budget_total": int(budget[1].replace(",", "")) if budget and budget[1].replace(",", "").isdigit()
-             and int(budget[1].replace(",", "")) > 0 else None,
+             "budget_total": budget_total,
              "return_home": bool(origin)}
     if not dates:
         out["prefs"] = prefs

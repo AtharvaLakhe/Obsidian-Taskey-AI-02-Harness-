@@ -2,6 +2,7 @@
 import ctypes
 import multiprocessing
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -27,7 +28,10 @@ from paths import DATA
 # An older cached "/" can bypass index() entirely, including its no-store
 # header, Windows title and page heartbeat. Keep the same storage origin.
 LAUNCH_URL = f"{ADDRESS}/?v={app.version}"
-WEB = Path(sys._MEIPASS) / "web"
+# The frozen build bundles dist as web/; a source run uses the frontend build.
+WEB = (Path(sys._MEIPASS) / "web" if hasattr(sys, "_MEIPASS")
+       else Path(__file__).resolve().parents[1] / "frontend" / "dist")
+TITLE_TAG = re.compile(r"<title>.*?</title>", re.I | re.S)
 lifetime = WindowLifetime()
 
 
@@ -46,10 +50,12 @@ def record(event: str):
 @app.get("/index.html", response_class=HTMLResponse)
 async def index():
     html = (WEB / "index.html").read_text(encoding="utf8")
-    for title in ("Taskey · Desktop agent", "Taskey · Travel planner"):
-        html = html.replace(f"<title>{title}</title>", f"<title>{TITLE}</title>", 1)
+    if TITLE_TAG.search(html):
+        html = TITLE_TAG.sub(f"<title>{TITLE}</title>", html, count=1)
+    else:
+        html = html.replace("</head>", f"<title>{TITLE}</title></head>", 1)
     html = html.replace("</head>", '<meta name="taskey-desktop" content="1">'
-                        f'<meta name="taskey-token" content="{SESSION_TOKEN}"></head>')
+                        f'<meta name="taskey-token" content="{SESSION_TOKEN}"></head>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 

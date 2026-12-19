@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from providers.travel import Search, flights, restaurants, search, sources, trains
+from providers.travel import Search, airport, airports, flights, restaurants, search, sources, trains
 
 DAY = date.today() + timedelta(days=7)
 
@@ -42,6 +42,37 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         item, = flights(doc, q, date.today())
         self.assertIn("Sample Air", item["detail"])
         self.assertIn("₹7,000", item["name"])
+
+    def test_flights_skip_bad_items_and_unknown_airports(self):
+        q = trip("Flights")
+        day = DAY.strftime("%d%m%Y")
+        doc = BeautifulSoup(
+            '<script id="__NEXT_DATA__">{"props":{"pageProps":{"outlookData":['
+            '{"date":"not-a-date","fare":7000},'
+            '{"date":"' + day + '","fare":"5,200","airline":"Good Air"},'
+            '{"date":"' + day + '","fare":"abc"},null,'
+            '{"date":"' + day + '","fare":0}]}}}</script>', "html.parser")
+        item, = flights(doc, q, date.today())
+        self.assertEqual(item["price"], 5200)
+        self.assertIn("Good Air", item["detail"])
+        self.assertIn("₹5,200", item["name"])
+        unknown = trip("Flights", destination="Narnia")
+        self.assertEqual(list(flights(doc, unknown, date.today())), [])
+
+    def test_major_multi_airport_cities_resolve(self):
+        codes, _ = airports()
+        for city, code in {"London": "LHR", "Paris": "CDG", "New York": "JFK",
+                           "Berlin": "BER", "Tokyo": "HND"}.items():
+            match = airport(city)
+            self.assertIsNotNone(match, city)
+            self.assertEqual(match[1], code)
+            self.assertIn(code, codes)
+            url, links = sources(trip("Flights", origin="Delhi", destination=city))
+            self.assertIsNotNone(url, city)
+            self.assertIn(f"DEL/{code}/", links["ixigo"])
+        # A city name still beats a matching airport code, and unknown names give None.
+        self.assertEqual(airport("Goa")[1], "GOI")
+        self.assertIsNone(airport("Narnia"))
 
     def test_restaurants(self):
         q = trip("Restaurants", destination="Rome & Milan", cuisine="seafood", time="20:45")

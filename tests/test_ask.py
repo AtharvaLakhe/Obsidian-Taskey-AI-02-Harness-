@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from providers.travel import Search  # noqa: E402
 from services import ask as ask_mod  # noqa: E402
-from services.ask import decide, parse_dates, parse_route, parse_travellers  # noqa: E402
+from services.ask import decide, parse_budget, parse_dates, parse_route, parse_travellers  # noqa: E402
 from workflows import trip as trip_mod  # noqa: E402
 
 TODAY = date(2026, 12, 19)
@@ -33,11 +33,26 @@ class ParsingTests(unittest.TestCase):
             "on 12/01/2027": [date(2027, 1, 12)],
             "tomorrow": [date(2026, 12, 20)],
             "next friday": [date(2026, 12, 25)],
+            "in two weeks": [date(2027, 1, 2)],
+            "in three weeks": [date(2027, 1, 9)],
+            "in a month": [date(2027, 1, 19)],
+            "in 5 days": [date(2026, 12, 24)],
+            "in a week": [date(2026, 12, 26)],
+            "next month": [date(2027, 1, 19)],
+            "in eleven days": [date(2026, 12, 30)],
             "31 February": [],
             "I may travel with 2 adults for 3 nights": [],
         }
         for text, expected in cases.items():
             self.assertEqual(parse_dates(text, TODAY), expected, text)
+        # Month arithmetic clamps to the last day of a shorter month.
+        self.assertEqual(parse_dates("in a month", date(2027, 1, 31)), [date(2027, 2, 28)])
+
+    def test_budget(self):
+        self.assertEqual(parse_budget("under ₹5,000"), 5000)
+        self.assertEqual(parse_budget("Train to Pune, budget of Rs 1200"), 1200)
+        self.assertEqual(parse_budget("INR 20000"), 20000)
+        self.assertIsNone(parse_budget("hotel in Jaipur for 2 nights"))
 
     def test_route_and_people(self):
         self.assertEqual(parse_route("flight from Mumbai to New Delhi on 10 March"), ("Mumbai", "New Delhi"))
@@ -79,6 +94,30 @@ class AskApiTests(unittest.IsolatedAsyncioTestCase):
         search = Search.model_validate(out["search"])
         self.assertEqual((search.category, search.origin, search.destination, search.day, search.people),
                          ("Flights", "Mumbai", "Delhi", DAY, 2))
+
+    async def test_example_searches_with_relative_dates_and_budget(self):
+        self.model.return_value = {"route": "flight", "origin": "Delhi", "destination": "Zurich"}
+        out = await self.post("Flight from Delhi to Zurich in two weeks for 2 adults under ₹5,000")
+        self.assertEqual(out["route"], "flight")
+        search = Search.model_validate(out["search"])
+        self.assertEqual((search.day, search.people, search.budget_total),
+                         (date.today() + timedelta(days=14), 2, 5000))
+        self.model.return_value = {"route": "train", "origin": "Mumbai", "destination": "Goa"}
+        out = await self.post("Train from Mumbai to Goa in three weeks, under ₹1,200")
+        search = Search.model_validate(out["search"])
+        self.assertEqual((search.category, search.day, search.budget_total),
+                         ("Trains", date.today() + timedelta(days=21), 1200))
+        self.model.return_value = {"route": "trip", "origin": "Delhi",
+                                  "destinations": ["Paris", "Amsterdam", "Berlin"]}
+        with patch.object(trip_mod.planner, "start") as start:
+            out = await self.post("Trip from Delhi to Paris, Amsterdam and Berlin, 3 nights each, "
+                                  "starting in a month, under ₹2,00,000")
+        self.assertEqual(out["route"], "trip")
+        self.assertIsNotNone(out["trip_id"], out)
+        start.assert_called_once()
+        prefs = trip_mod.planner.get(out["trip_id"]).prefs
+        self.assertEqual((prefs.start_date, prefs.budget_total),
+                         (ask_mod._add_months(date.today(), 1), 200000))
 
     async def test_train_without_date_asks_for_it(self):
         self.model.side_effect = RuntimeError("Ollama is not running")

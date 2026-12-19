@@ -168,6 +168,7 @@ class GoalRun:
     _turn_offset: int = 0
     _approved: bool = False
     _declined: bool = False
+    _finished: bool = False
 
     def snapshot(self, with_steps: bool = True) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -450,7 +451,9 @@ def _reader(run: GoalRun, prompt: str) -> None:
                 run.result_status = "declined"
                 run.error = "The action was declined or its approval expired."
             if run.result_status in SUCCESS and code == 0:
-                run.completed.append(run.result or run.milestones[len(run.completed)])
+                label = (run.milestones[len(run.completed)]
+                         if len(run.completed) < len(run.milestones) else run.goal)
+                run.completed.append(run.result or label)
                 if len(run.completed) == len(run.milestones):
                     run.result = "\n".join(run.completed)
                     break
@@ -530,6 +533,10 @@ def _show_taskey(run: GoalRun, show: bool) -> None:
 
 def _finish(run: GoalRun, code: int | None) -> None:
     global _active
+    with _lock:
+        if run._finished:
+            return
+        run._finished = True
     _show_taskey(run, True)
     with _lock:
         run.confirmation = None
@@ -874,6 +881,10 @@ def _answer_pending(run: GoalRun, approve: bool, confirmation_id: int | None) ->
     if (datetime.now(timezone.utc) - asked).total_seconds() > CONFIRM_TIMEOUT_S:
         raise HTTPException(409, "That confirmation expired and counted as no.")
     action = run.confirmation["action"]
+    proc = run.process
+    event_driven = run.engine == "browser" or (run.engine == "email" and proc is None)
+    if not event_driven and (proc is None or proc.stdin is None):
+        raise HTTPException(409, "The run has already ended.")
     run._approved |= approve
     run._declined |= not approve
     run.confirmation = None
@@ -885,8 +896,8 @@ def _answer_pending(run: GoalRun, approve: bool, confirmation_id: int | None) ->
               f"{'Approved' if approve else 'Denied'}: {action}", approved=approve)
         return
     try:
-        run.process.stdin.write("y\n" if approve else "n\n")
-        run.process.stdin.flush()
+        proc.stdin.write("y\n" if approve else "n\n")
+        proc.stdin.flush()
     except (OSError, ValueError):  # ValueError: the pipe is already closed
         raise HTTPException(409, "The run has already ended.") from None
     _emit(run, "goal_confirmation_answered",
@@ -915,6 +926,9 @@ def stop(run: GoalRun) -> None:
         run.answer_event.set()  # the loop sees "stopped" before its next action
         return
     if proc is None or proc.poll() is not None:
+        # No live driver (for example an email goal before its first launch): finish
+        # here so the single-goal lock is released instead of blocking forever.
+        _finish(run, None)
         return
     try:
         if proc.stdin:
@@ -926,11 +940,17 @@ def stop(run: GoalRun) -> None:
         proc.terminate()
     except OSError:
         if proc.poll() is None:
-            raise
+            try:
+                proc.kill()
+            except OSError:
+                pass
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
 
 def stop_all() -> None:
@@ -975,8 +995,9 @@ async def continue_goal(goal_id: str, body: Clarification) -> dict[str, Any]:
         run.state = "running"
         if body.completed:
             run.schedule_approved = False
-            run.completed.append("Completed by you: " + run.milestones[len(run.completed)])
-        if len(run.completed) == len(run.milestones):
+            if len(run.completed) < len(run.milestones):
+                run.completed.append("Completed by you: " + run.milestones[len(run.completed)])
+        if len(run.completed) >= len(run.milestones):
             run.result = "\n".join(run.completed)
             run.result_status = "done"
             finish = True

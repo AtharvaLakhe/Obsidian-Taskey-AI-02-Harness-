@@ -242,14 +242,15 @@ function Software({ release, check, message }: { release?: Release; check: () =>
 }
 
 export function Header({ library, onLibrary }: Library) {
-  const { taskId, agents, trayOpen, setTrayOpen, health, reset, screen, setScreen } = useTaskey()
+  const { taskId, agents, trayOpen, setTrayOpen, health, reset, screen, setScreen, state } = useTaskey()
   const goalLive = useRuns((s) => (s.goal && ['starting', 'running', 'needs_confirmation'].includes(s.goal.state) ? 1 : 0))
   const tripRunning = useRuns((s) => s.trip?.agents.filter((a) => a.status === 'running').length ?? 0)
   const [settings, setSettings] = useState(false)
   const [release, setRelease] = useState<Release>()
   const [message, setMessage] = useState('')
   const menu = useRef<HTMLDivElement>(null)
-  const taskRunning = agents.filter((a) => a.status === 'running').length
+  const taskOver = state === 'FAILED' || state === 'CANCELLED'
+  const taskRunning = taskOver ? 0 : agents.filter((a) => a.status === 'running').length
   const running = taskRunning + tripRunning + goalLive
   const check = useCallback(async () => {
     setMessage('Checking…')

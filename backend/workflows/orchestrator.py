@@ -19,7 +19,7 @@ import re
 import math
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from automation.checkout_guard import CheckoutGuard
@@ -128,6 +128,29 @@ INTENT_SYSTEM = (
     "A preference must NEVER be recorded as a requirement. Marking a preference as "
     "required wrongly eliminates valid options."
 )
+
+
+def intent_system(today: date | None = None) -> str:
+    """Intent prompt with today's date, so relative dates resolve from the real day."""
+    today = today or date.today()
+    return (
+        INTENT_SYSTEM
+        + f"\nToday is {today.isoformat()} ({today.strftime('%A')}). "
+        "Resolve relative dates such as 'next Friday', 'tomorrow' or 'in three weeks' from "
+        "today's date. Write dates as YYYY-MM-DD."
+    )
+
+
+# The event status must match the new state: a failed or stopped task is not running.
+STATE_STATUS = {
+    WorkflowState.FAILED: "failed",
+    WorkflowState.CANCELLED: "failed",
+    WorkflowState.PAUSED: "waiting",
+    WorkflowState.NEEDS_INFORMATION: "waiting",
+    WorkflowState.WAITING_FOR_APPROVAL: "waiting",
+    WorkflowState.WAITING_FOR_USER: "waiting",
+    WorkflowState.CHECKOUT_READY: "completed",
+}
 
 
 class WorkflowConflict(ValueError):
@@ -253,7 +276,7 @@ class Orchestrator:
         task.revision += 1
         await bus.emit(
             task.id, "orchestrator", "Taskey Orchestrator", "state_changed",
-            f"{old.value} to {new.value}", status="running",
+            f"{old.value} to {new.value}", status=STATE_STATUS.get(new, "running"),
             data={"from": old.value, "to": new.value, "revision": task.revision},
         )
 
@@ -322,7 +345,7 @@ class Orchestrator:
         await self._agent_start(task, "orchestrator", "Understanding your travel requirements")
         try:
             args = stay.model_dump() if stay else await runtime.structured(
-                task.session, system=INTENT_SYSTEM, prompt=task.request, tool=INTENT_TOOL
+                task.session, system=intent_system(), prompt=task.request, tool=INTENT_TOOL
             )
             data = {k: v for k, v in (args or {}).items() if v not in (None, "", [], 0)}
             if not stay:
@@ -389,24 +412,36 @@ class Orchestrator:
 
     @staticmethod
     def _reconcile_dates(req: Requirements) -> None:
-        """Fill the derivable date field. Deterministic - never asks the model."""
+        """Validate dates and fill the derivable ones. Deterministic - never asks the model."""
         if req.city:
             req.city = hotel_city(req.city)
         if req.near_airport:
             req.attractions = [name for name in req.attractions if "airport" not in name.casefold()]
-        if req.check_in and req.check_out:
+        today = date.today()
+
+        def parse(value: str | None) -> date | None:
+            if not value:
+                return None
             try:
-                d1 = datetime.fromisoformat(req.check_in)
-                d2 = datetime.fromisoformat(req.check_out)
-                req.nights = max((d2 - d1).days, 1)
-            except ValueError:
-                pass
-        elif req.check_in and req.nights:
-            try:
-                d1 = datetime.fromisoformat(req.check_in)
-                req.check_out = (d1 + timedelta(days=req.nights)).date().isoformat()
-            except ValueError:
-                pass
+                return date.fromisoformat(value)
+            except (TypeError, ValueError):
+                return None
+
+        d1, d2 = parse(req.check_in), parse(req.check_out)
+        # A past or unreadable date is not a booking date: drop it so the user is asked.
+        if d1 is not None and d1 < today:
+            d1 = None
+        # A check-out must be after check-in and not in the past. Never count it as one night.
+        if d2 is not None and (d2 < today or d1 is None or d2 <= d1):
+            d2 = None
+        req.check_in = d1.isoformat() if d1 else None
+        req.check_out = d2.isoformat() if d2 else None
+        if d1 and d2:
+            req.nights = (d2 - d1).days
+        elif d1 and req.nights:
+            req.check_out = (d1 + timedelta(days=req.nights)).isoformat()
+        elif not d1:
+            req.check_out = None
 
     async def apply_clarification(self, task: Task, values: dict[str, Any]) -> None:
         task.require(WorkflowState.NEEDS_INFORMATION)
@@ -460,6 +495,10 @@ class Orchestrator:
                 return
             task.error = f"{type(exc).__name__}: {exc}"
             await self._agent_fail(task, "orchestrator", task.error)
+            # No agent may stay "running" in a failed task: the UI would treat the search as live.
+            for agent in list(task.agents.values()):
+                if agent.id != "orchestrator" and agent.status in (AgentStatus.RUNNING, AgentStatus.WAITING):
+                    await self._agent_fail(task, agent.id, "Stopped because the task failed")
             if WorkflowState.FAILED in ALLOWED_STATES.get(task.state, set()):
                 await self._set_state(task, WorkflowState.FAILED)
 

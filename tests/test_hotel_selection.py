@@ -96,6 +96,17 @@ Rs. 4,000"""
         self.assertEqual((a.rating, a.stars, a.lat, a.distance_km["airport"]), (4.8, 3, 21.094, 0.8))
         self.assertIsNone(b.lat)
 
+    def test_malformed_distance_text_is_ignored(self):
+        md = """[![Hotel A](https://cf.bstatic.com/a)](https://www.booking.com/hotel/in/a.en-gb.html)
+1.2.3 km from centre
+Rs. 3,500
+[![Hotel B](https://cf.bstatic.com/b)](https://www.booking.com/hotel/in/b.en-gb.html)
+2.5 km from centre
+Rs. 4,000"""
+        a, b = booking.parse_search_markdown(md, Requirements())
+        self.assertEqual(a.distance_km, {})
+        self.assertEqual(b.distance_km, {"city_centre": 2.5})
+
     def test_structured_search_and_city(self):
         fields = dict(category="Hotels", destination="Nagpur", people=2, day=DAY,
                       until=DAY + timedelta(days=1), near_airport=True)
@@ -127,6 +138,60 @@ Rs. 4,000"""
             run.assert_awaited_once()
         self.assertEqual(task.requirements.budget_total, 5000)
         self.assertEqual(task.requirements.min_stars, 5)
+
+    def test_bad_dates_are_dropped_or_replaced(self):
+        today = date.today()
+        future = today + timedelta(days=10)
+        past = today - timedelta(days=5)
+        reconcile = Orchestrator._reconcile_dates
+        # A past check-in is not accepted.
+        req = Requirements(city="Nagpur", check_in=past.isoformat(), check_out=future.isoformat(), nights=2)
+        reconcile(req)
+        self.assertIsNone(req.check_in)
+        self.assertIsNone(req.check_out)
+        self.assertIn("check_in", req.missing_mandatory())
+        # A check-out before check-in is not accepted either, and it never counts as one night.
+        req = Requirements(city="Nagpur", check_in=future.isoformat(),
+                           check_out=(future - timedelta(days=3)).isoformat())
+        reconcile(req)
+        self.assertEqual(req.check_in, future.isoformat())
+        self.assertIsNone(req.check_out)
+        self.assertIsNone(req.nights)
+        self.assertIn("check_out", req.missing_mandatory())
+        # With nights stated, a bad check-out is rebuilt from check-in and nights.
+        req = Requirements(city="Nagpur", check_in=future.isoformat(),
+                           check_out=(future - timedelta(days=3)).isoformat(), nights=4)
+        reconcile(req)
+        self.assertEqual(req.check_out, (future + timedelta(days=4)).isoformat())
+        self.assertEqual(req.nights, 4)
+        # A valid stay keeps its real length; check-in today is allowed.
+        req = Requirements(city="Nagpur", check_in=today.isoformat(),
+                           check_out=(today + timedelta(days=3)).isoformat())
+        reconcile(req)
+        self.assertEqual(req.nights, 3)
+        # Nonsense text is not a date.
+        req = Requirements(city="Nagpur", check_in="next Friday", check_out="soon")
+        reconcile(req)
+        self.assertIsNone(req.check_in)
+        self.assertIsNone(req.check_out)
+
+    async def test_past_dates_ask_the_user_and_prompt_has_todays_date(self):
+        service = Orchestrator()
+        today = date.today()
+        future = today + timedelta(days=10)
+        model = AsyncMock(return_value={
+            "city": "Nagpur", "check_in": (today - timedelta(days=3)).isoformat(),
+            "check_out": future.isoformat(), "guests": 2,
+        })
+        task = Task("dates", "hotel in Nagpur from last week")
+        with patch("workflows.orchestrator.runtime.structured", model):
+            await service.run_understanding(task)
+        self.assertEqual(task.state, WorkflowState.NEEDS_INFORMATION)
+        self.assertIsNone(task.requirements.check_in)
+        self.assertIsNone(task.requirements.check_out)
+        self.assertIn("check_in", task.requirements.missing_mandatory())
+        system = model.await_args.kwargs["system"]
+        self.assertIn(f"Today is {today.isoformat()} ({today.strftime('%A')})", system)
 
     async def test_no_invented_coordinates_or_approval(self):
         task = Task("recording", "near Nagpur airport")

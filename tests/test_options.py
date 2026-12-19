@@ -80,6 +80,21 @@ class OptionTests(unittest.TestCase):
                 allowed = self.prepare(category, [dict(row)], TRAIN_FARE, cap=total)
                 self.assertEqual(allowed["items"][0]["amount"], total)
 
+    def test_over_budget_options_stay_visible_and_flagged(self):
+        rows = [
+            dict(day=str(DAY), price=1000, name="Cheap", detail="DEL → BOM", url="https://www.ixigo.com/a"),
+            dict(day=str(DAY), price=5000, name="Costly", detail="DEL → BOM", url="https://www.ixigo.com/b"),
+        ]
+        result = self.prepare("Flights", rows, cap=5000)
+        self.assertEqual([r["name"] for r in result["items"]], ["Cheap", "Costly"])
+        cheap, costly = result["items"]
+        self.assertNotIn("over_by", cheap)
+        self.assertEqual(costly["over_by"], 5000)
+        self.assertTrue(costly["bookable"])
+        self.assertEqual(result["best_option"], 0)
+        self.assertIn("over your", result["notice"])
+        self.assertNotIn("exceeds", result["notice"])
+
     def test_recorded_results_are_labelled(self):
         rows = [dict(day=str(DAY), price=1000, name="X", detail="d", url="https://www.ixigo.com/x")]
         self.assertIn("Recorded", self.prepare("Flights", rows, recorded=True)["notice"])
