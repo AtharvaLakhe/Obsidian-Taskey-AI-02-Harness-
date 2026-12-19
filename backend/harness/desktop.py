@@ -69,9 +69,12 @@ def gemini_key() -> str:
 def config_text(model: str) -> str:
     # With Gemini, its computer-use grounder places clicks from screen crops.
     grounder = "gemini-computer-use:gemini-3.5-flash-lite" if model.startswith("gemini:") else ""
+    # The offline "local" checker is a keyword match over the action AND the goal, so a goal
+    # containing "send" made every step - even pressing Win - ask. Gemini judges the action.
+    decider = "structured:gemini:gemini-3.5-flash-lite" if model.startswith("gemini:") else "local"
     return f"""# Written by Taskey. Confirmations on.
 provider = "{model}"
-decider = "local"
+decider = "{decider}"
 grounder = "{grounder}"
 confirmations = true
 drive_allowed = false
