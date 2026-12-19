@@ -26,14 +26,12 @@ const STEPS = [
 export function CheckoutScreen() {
   const taskId = useTaskey((s) => s.taskId)
   const hotels = useTaskey((s) => s.hotels)
-  const recommendations = useTaskey((s) => s.recommendations)
-  const selectedHotelId = useTaskey((s) => s.selectedHotelId)
+  const selectedHotelId = useTaskey((s) => s.approvedHotelId)
   const requirements = useTaskey((s) => s.requirements)
   const state = useTaskey((s) => s.state)
   const checkout = useTaskey((s) => s.checkout)
 
-  const hotel =
-    hotels.find((h) => h.id === selectedHotelId) ?? recommendations.best_overall ?? hotels[0] ?? null
+  const hotel = hotels.find((h) => h.id === selectedHotelId)
 
   if (!hotel) {
     return (
@@ -50,6 +48,7 @@ export function CheckoutScreen() {
   }
 
   const preparing = state === 'PREPARING_CHECKOUT'
+  const ready = state === 'CHECKOUT_READY'
   const awaitingUser = state === 'WAITING_FOR_USER'
   const manual = checkout?.needs_manual_takeover === true
   const providerUrl = checkout?.final_url ?? checkout?.source_url ?? hotel.source_url
@@ -105,11 +104,13 @@ export function CheckoutScreen() {
                 : 'Your booking is ready'}
           </h2>
           <p className="mt-3 max-w-[48ch] text-[13.5px] leading-relaxed text-muted">
-            Taskey has prepared everything up to the provider&rsquo;s payment step and stopped there.
+            {ready
+              ? 'Taskey stopped at a reservation or payment control. Final submission and payment are disabled.'
+              : preparing ? 'Checking the selected listing and stay total.' : 'Automation has stopped for your review.'}
           </p>
           {liveTotal != null && (
             <div className="tabnum mt-4 text-[13px] text-muted">
-              Verified on the provider page:{' '}
+              Stay total on the provider page:{' '}
               <span className="text-text">{money(liveTotal, checkout?.currency ?? hotel.currency)}</span>
             </div>
           )}
@@ -122,7 +123,7 @@ export function CheckoutScreen() {
             <Hand size={17} strokeWidth={1.9} className="shrink-0 text-warning" />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium tracking-tight text-warning">
-                Taskey could not read the provider page — take it from here
+                Check the listing and price on the provider page
               </div>
               <p className="mt-1 text-[11.5px] leading-relaxed text-warning/75">
                 {checkout?.stopped_reason ??
@@ -154,7 +155,7 @@ export function CheckoutScreen() {
         <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
           {/* booking */}
           <Panel className="px-5 py-5">
-            <SectionLabel className="mb-4">Prepared booking</SectionLabel>
+            <SectionLabel className="mb-4">{ready ? 'Prepared booking' : 'Selected listing'}</SectionLabel>
             <div className="space-y-3">
               <div>
                 <div className="text-[16px] font-medium tracking-tight text-text">{hotel.name}</div>
@@ -183,7 +184,7 @@ export function CheckoutScreen() {
             <Panel className="px-5 py-5">
               <SectionLabel className="mb-4">Progress</SectionLabel>
               <ol className="space-y-3">
-                {STEPS.map((s) => (
+                {STEPS.filter((s) => ready || s.key === 'research' || s.key === 'comparison').map((s) => (
                   <li key={s.key} className="flex items-center gap-3">
                     <span
                       className={cx(
@@ -216,16 +217,13 @@ export function CheckoutScreen() {
                     View Provider
                   </Button>
                 </a>
-                <a
-                  href={taskId ? api.summaryUrl(taskId) : undefined}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className={cx('block', !taskId && 'pointer-events-none opacity-40')}
-                >
-                  <Button variant="outline" icon={Download} className="w-full">
-                    Download Summary
-                  </Button>
-                </a>
+                {ready && taskId && (
+                  <a href={api.summaryUrl(taskId)} target="_blank" rel="noreferrer noopener" className="block">
+                    <Button variant="outline" icon={Download} className="w-full">
+                      Download Summary
+                    </Button>
+                  </a>
+                )}
               </div>
               <p className="mt-3 text-[10.5px] leading-relaxed text-muted/55">
                 The summary is a booking <span className="text-muted/80">preparation</span> document. It is

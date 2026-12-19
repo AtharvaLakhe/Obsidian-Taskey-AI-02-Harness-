@@ -113,7 +113,8 @@ export function ApprovalWidget() {
   const dismissed = useTaskey((s) => s.approvalDismissed)
   const setDismissed = useTaskey((s) => s.setApprovalDismissed)
   const setScreen = useTaskey((s) => s.setScreen)
-  const setStopped = useTaskey((s) => s.setStopped)
+  const applySnapshot = useTaskey((s) => s.applySnapshot)
+  const [error, setError] = useState('')
   const stopped = useTaskey((s) => s.stopped)
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
 
@@ -125,6 +126,8 @@ export function ApprovalWidget() {
 
   if (!visible || !hotel) return null
 
+  const canApprove = hotel.verification === 'VERIFIED' &&
+    Object.values(recommendations).some((pick) => pick?.id === hotel.id)
   const checks = constraints(hotel, requirements)
   const cur = hotel.currency
 
@@ -132,10 +135,10 @@ export function ApprovalWidget() {
     if (!taskId) return
     setBusy('approve')
     try {
-      await api.approve(taskId, hotel.id)
-      setScreen('checkout')
+      setError('')
+      applySnapshot(await api.approve(taskId, hotel.id))
     } catch {
-      /* backend offline — stay put, claim nothing */
+      setError('Approval was not confirmed. Check the current shortlist before retrying.')
     } finally {
       setBusy(null)
     }
@@ -145,24 +148,24 @@ export function ApprovalWidget() {
     if (!taskId) return
     setBusy('reject')
     try {
-      await api.reject(taskId)
+      setError('')
+      applySnapshot(await api.reject(taskId, hotel.id))
     } catch {
-      /* ignore */
+      setError('Rejection was not confirmed. Check your connection and retry.')
     } finally {
       setBusy(null)
-      setDismissed(true)
     }
   }
 
   const stop = async () => {
     if (taskId) {
       try {
-        await api.stop(taskId)
+        setError('')
+        applySnapshot(await api.stop(taskId))
       } catch {
-        /* ignore */
+        setError('Stop was not confirmed. Automation may still be running. Retry Stop.')
       }
     }
-    setStopped(true)
   }
 
   return (
@@ -239,7 +242,7 @@ export function ApprovalWidget() {
                     </div>
                     {hotel.verification && (
                       <Pill tone={hotel.verification === 'VERIFIED' ? 'success' : 'warning'}>
-                        {hotel.verification}
+                        {hotel.verification === 'VERIFIED' ? 'Search checked' : hotel.verification}
                       </Pill>
                     )}
                   </div>
@@ -297,12 +300,16 @@ export function ApprovalWidget() {
               </div>
 
               <div className="space-y-1.5 border-t border-line px-4 py-3">
+                {error && <p role="alert" className="text-xs text-error">{error}</p>}
+                {!canApprove && (
+                  <p className="text-xs text-warning">Select a shortlisted option with a confirmed search price.</p>
+                )}
                 <Button
                   variant="primary"
                   size="md"
                   icon={ArrowRight}
                   className="w-full"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !canApprove}
                   onClick={() => void approve()}
                 >
                   {busy === 'approve' ? 'Preparing…' : 'Continue to Checkout'}

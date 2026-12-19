@@ -31,6 +31,11 @@ Work proceeds asynchronously; follow it on the WebSocket.
 
 ### `GET /api/task/{task_id}`
 Full snapshot — safe to poll if the socket drops.
+Snapshots include a per-task integer `revision`, `optimization` and nullable
+`approved_hotel_id`. Ignore older revisions, including replayed state transitions.
+`hotels` excludes rejected options. `rejected` and `near_misses` contain hotel objects.
+Control actions return the updated snapshot on success. An invalid workflow action
+returns HTTP 409 without starting a new worker.
 ```json
 {
   "task_id": "abc123",
@@ -94,9 +99,15 @@ Request: the filled-in gaps, e.g.
 Response: `{ "task_id": "...", "state": "PLANNING" }`
 
 ### `POST /api/task/{task_id}/approve`
-Request: `{ "hotel_id": "a1b2c3" }` → `{ "state": "PREPARING_CHECKOUT" }`
+Request: `{ "hotel_id": "a1b2c3" }` → snapshot in `PREPARING_CHECKOUT`.
+Only a priced, eligible, checked member of the current shortlist can be approved
+in `WAITING_FOR_APPROVAL`. The current `VERIFIED` flag covers search-result checks
+only. The browser opens the selected listing after approval.
 
-### `POST /api/task/{task_id}/reject` → `{ "state": "WAITING_FOR_APPROVAL" }`
+### `POST /api/task/{task_id}/reject`
+Send `{ "hotel_id": "a1b2c3" }` to reject a selection. Omitting the body rejects
+the current best overall option. The response stays in `WAITING_FOR_APPROVAL`
+and includes the reranked alternatives. Rejected hotels stay excluded for this task.
 
 ### `POST /api/task/{task_id}/confirm-price` → `{ "state": "CHECKOUT_READY" }`
 Only valid in `WAITING_FOR_USER`. Happens when the real provider page shows a price
@@ -106,8 +117,9 @@ different from research time — **verified live: research ₹68,623, page ₹69
 difference, and ask the user to confirm. Present it as a feature ("Taskey caught a
 price change before you booked"), not an error.
 
-If instead `checkout.needs_manual_takeover` is `true`, the page could not be read:
-show an "Open provider page" button (link to `checkout.final_url` or `source_url`)
+If instead `checkout.needs_manual_takeover` is `true`, the listing, trip parameters,
+visible commitment control or single labelled stay total could not be established.
+Show an "Open provider page" button (link to `checkout.final_url` or `source_url`)
 and do NOT offer confirm-price — the endpoint returns 409 in that case.
 
 ### `task.checkout` object (populated after approval)
@@ -134,13 +146,17 @@ Screenshots are served at `GET /api/shots/{filename}`.
 ### `POST /api/task/{task_id}/preference`
 Request: `{ "optimization": "best_location" }`
 One of `balanced | cheapest | highest_rated | best_location | most_flexible`.
-Response: re-ranked `{ "hotels": [...], "recommendations": {...}, "explanation": [...] }`
+Response: reranked snapshot. Only valid in `WAITING_FOR_APPROVAL`.
 
 ### `POST /api/task/{task_id}/pause` · `/resume` · `/stop`
-`stop` is the emergency stop — it hard-disables further automation.
+`pause` is allowed during research, analysis and verification. An active read may
+finish. Subsequent work waits until `resume` restores that same stage. Checkout
+supports emergency stop only. `stop` cancels active work, engages the active
+browser guard and returns `CANCELLED`. Repeating it is safe. A stopped task
+cannot resume. `CHECKOUT_READY` and `FAILED` are terminal.
 
 ### `GET /api/task/{task_id}/summary.html`
-The downloadable booking **preparation** summary. Not a receipt.
+The downloadable booking **preparation** summary is available only in `CHECKOUT_READY`.
 
 ### `POST /api/data-mode`
 `{ "mode": "live" | "recorded" }` — the presenter explicitly opts into recorded data.
@@ -164,7 +180,8 @@ Event types: `task_created`, `intent_extracted`, `clarification_required`,
 `checkout_preparation_started`, `commitment_boundary_detected`, `checkout_ready`,
 `task_paused`, `task_cancelled`, plus two of ours:
 - **`olostep_call`** — `data` is an `OlostepCall`. Drives the Data Layer panel.
-- **`state_changed`** — `data: { "from": "RESEARCHING", "to": "ANALYZING" }`
+- **`state_changed`** — `data: { "from": "RESEARCHING", "to": "ANALYZING", "revision": 5 }`
+- **`task_resumed`** and **`approval_rejected`** record user controls.
 
 ### `OlostepCall` object
 ```json

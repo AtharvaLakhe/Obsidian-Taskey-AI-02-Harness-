@@ -64,6 +64,8 @@ interface TaskeyState {
 
   // task
   taskId: string | null
+  revision: number
+  approvedHotelId: string | null
   state: WorkflowState
   requirements: Requirements
   missing: string[]
@@ -104,19 +106,15 @@ interface TaskeyState {
   resumeTask: (taskId: string, state: WorkflowState) => void
   applySnapshot: (s: TaskSnapshot) => void
   applyEvent: (e: AppEvent) => void
-  applyRerank: (p: { hotels: Hotel[]; recommendations: Recommendations; explanation: string[] }) => void
   setScreen: (s: Screen) => void
   setTrayOpen: (v: boolean) => void
   setGraphOpen: (v: boolean) => void
   setMapOpen: (v: boolean) => void
   setApprovalMinimized: (v: boolean) => void
   setApprovalDismissed: (v: boolean) => void
-  setOptimization: (o: Optimization) => void
   selectHotel: (id: string | null) => void
   setSubmitting: (v: boolean) => void
   setError: (m: string | null) => void
-  setPaused: (v: boolean) => void
-  setStopped: (v: boolean) => void
   reset: () => void
 }
 
@@ -126,6 +124,8 @@ const initial = {
   dataMode: 'live' as DataMode,
   connection: 'idle' as Connection,
   taskId: null as string | null,
+  revision: 0,
+  approvedHotelId: null as string | null,
   state: 'IDLE' as WorkflowState,
   requirements: {} as Requirements,
   missing: [] as string[],
@@ -168,6 +168,9 @@ export function screenForState(state: WorkflowState, current: Screen): Screen {
     case 'RESEARCHING':
     case 'ANALYZING':
     case 'VERIFYING':
+    case 'PAUSED':
+    case 'CANCELLED':
+    case 'FAILED':
       return 'work'
     case 'WAITING_FOR_APPROVAL':
       return 'compare'
@@ -176,8 +179,7 @@ export function screenForState(state: WorkflowState, current: Screen): Screen {
     case 'CHECKOUT_READY':
       return 'checkout'
     default:
-      // PAUSED / FAILED / CANCELLED keep the operator where they were
-      return current === 'home' ? 'work' : current
+      return current
   }
 }
 
@@ -225,12 +227,20 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
 
   applySnapshot: (s) =>
     set((prev) => {
+      if (s.task_id !== prev.taskId || s.revision < prev.revision) return prev
       const byId = new Map(s.agents?.map((a) => [a.id, a]))
       return {
         taskId: s.task_id,
+        revision: s.revision,
+        paused: s.state === 'PAUSED',
+        stopped: s.state === 'CANCELLED',
+        optimization: s.optimization,
+        approvedHotelId: s.approved_hotel_id,
+        selectedHotelId: s.approved_hotel_id ??
+          (s.hotels.some((h) => h.id === prev.selectedHotelId) ? prev.selectedHotelId : null),
         state: s.state ?? prev.state,
         dataMode: s.data_mode ?? prev.dataMode,
-        requirements: { ...prev.requirements, ...(s.requirements ?? {}) },
+        requirements: { ...prev.requirements, ...s.requirements },
         missing: s.missing ?? [],
         agents: AGENT_ROSTER.map((r) => {
           const incoming = byId.get(r.id)
@@ -238,7 +248,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
           return {
             ...(existing ?? { id: r.id, name: r.name, status: 'pending' as AgentStatus }),
             responsibility: r.responsibility,
-            ...(incoming ?? {}),
+            ...incoming,
             name: incoming?.name ?? r.name,
           }
         }),
@@ -269,6 +279,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
 
   applyEvent: (e) =>
     set((prev) => {
+      if (e.task_id !== prev.taskId) return prev
       const next: Partial<TaskeyState> = {
         events: [...prev.events, e].slice(-400),
       }
@@ -317,6 +328,8 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
 
       // --- state machine -----------------------------------------------------
       if (e.event_type === 'state_changed' && typeof data.to === 'string') {
+        if (typeof data.revision !== 'number' || data.revision <= prev.revision) return next
+        next.revision = data.revision
         const to = data.to as WorkflowState
         next.state = to
         next.screen = screenForState(to, prev.screen)
@@ -325,8 +338,6 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
         if (to === 'CANCELLED') next.stopped = true
       }
       if (e.event_type === 'clarification_required') {
-        next.state = 'NEEDS_INFORMATION'
-        next.screen = 'clarify'
         if (Array.isArray(data.missing)) next.missing = data.missing as string[]
         if (data.requirements && typeof data.requirements === 'object') {
           next.requirements = { ...prev.requirements, ...(data.requirements as Requirements) }
@@ -336,18 +347,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
         next.requirements = { ...prev.requirements, ...(data.requirements as Requirements) }
       }
       if (e.event_type === 'approval_requested') {
-        next.state = 'WAITING_FOR_APPROVAL'
-        next.screen = 'compare'
         next.approvalDismissed = false
-      }
-      if (e.event_type === 'checkout_ready') {
-        next.state = 'CHECKOUT_READY'
-        next.screen = 'checkout'
-      }
-      if (e.event_type === 'task_paused' && prev.state !== 'WAITING_FOR_USER') next.paused = true
-      if (e.event_type === 'task_cancelled') {
-        next.stopped = true
-        next.state = 'CANCELLED'
       }
 
       // --- payloads that carry data -----------------------------------------
@@ -364,7 +364,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
       }
       if (typeof data.data_mode === 'string') next.dataMode = data.data_mode as DataMode
       if (data.checkout && typeof data.checkout === 'object') {
-        next.checkout = { ...(prev.checkout ?? {}), ...(data.checkout as Checkout) }
+        next.checkout = { ...prev.checkout, ...(data.checkout as Checkout) }
       }
       if (Array.isArray(data.rejected)) next.rejected = data.rejected as Hotel[]
       if (Array.isArray(data.near_misses)) next.nearMisses = data.near_misses as Hotel[]
@@ -419,21 +419,16 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
       return next
     }),
 
-  applyRerank: (p) =>
-    set({ hotels: p.hotels ?? [], recommendations: p.recommendations ?? {}, explanation: p.explanation ?? [] }),
-
   setScreen: (screen) => set({ screen }),
   setTrayOpen: (trayOpen) => set({ trayOpen }),
   setGraphOpen: (graphOpen) => set({ graphOpen }),
   setMapOpen: (mapOpen) => set({ mapOpen }),
   setApprovalMinimized: (approvalMinimized) => set({ approvalMinimized }),
   setApprovalDismissed: (approvalDismissed) => set({ approvalDismissed }),
-  setOptimization: (optimization) => set({ optimization }),
-  selectHotel: (selectedHotelId) => set({ selectedHotelId }),
+  selectHotel: (selectedHotelId) => set((s) =>
+    s.state === 'WAITING_FOR_APPROVAL' ? { selectedHotelId, approvalDismissed: false } : s),
   setSubmitting: (submitting) => set({ submitting }),
   setError: (lastError) => set({ lastError }),
-  setPaused: (paused) => set({ paused }),
-  setStopped: (stopped) => set({ stopped }),
   reset: () =>
     set((s) => ({
       ...initial,

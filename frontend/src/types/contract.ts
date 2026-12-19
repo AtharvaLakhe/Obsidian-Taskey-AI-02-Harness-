@@ -206,6 +206,9 @@ export interface Checkout {
 
 export interface TaskSnapshot {
   task_id: string
+  revision: number
+  approved_hotel_id: string | null
+  optimization: Optimization
   state: WorkflowState
   data_mode: DataMode
   requirements: Requirements
@@ -241,6 +244,8 @@ export type EventType =
   | 'verification_completed'
   | 'approval_requested'
   | 'approval_received'
+  | 'approval_rejected'
+  | 'task_resumed'
   | 'checkout_preparation_started'
   | 'commitment_boundary_detected'
   | 'checkout_ready'

@@ -32,7 +32,7 @@ export function PriceChangeCard() {
     setBusy(true)
     setError(null)
     try {
-      await api.confirmPrice(taskId)
+      useTaskey.getState().applySnapshot(await api.confirmPrice(taskId))
     } catch {
       setError('The backend would not accept the confirmation. Nothing was booked.')
     } finally {

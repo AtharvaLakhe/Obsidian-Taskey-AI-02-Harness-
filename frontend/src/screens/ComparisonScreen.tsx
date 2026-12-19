@@ -280,8 +280,7 @@ export function ComparisonScreen() {
   const recommendations = useTaskey((s) => s.recommendations)
   const explanation = useTaskey((s) => s.explanation)
   const optimization = useTaskey((s) => s.optimization)
-  const setOptimization = useTaskey((s) => s.setOptimization)
-  const applyRerank = useTaskey((s) => s.applyRerank)
+  const applySnapshot = useTaskey((s) => s.applySnapshot)
   const selectedHotelId = useTaskey((s) => s.selectedHotelId)
   const selectHotel = useTaskey((s) => s.selectHotel)
   const setMapOpen = useTaskey((s) => s.setMapOpen)
@@ -309,11 +308,10 @@ export function ComparisonScreen() {
 
   const choose = async (o: typeof optimization) => {
     if (!taskId || o === optimization) return
-    setOptimization(o)
     setReranking(true)
     try {
       const res = await api.preference(taskId, o)
-      applyRerank(res)
+      applySnapshot(res)
     } catch {
       /* keep the previous ranking rather than inventing one */
     } finally {
@@ -353,12 +351,12 @@ export function ComparisonScreen() {
       {/* heading + optimization selector */}
       <div className="flex flex-wrap items-end justify-between gap-5 pt-8 pb-7">
         <div>
-          <SectionLabel>Verified options</SectionLabel>
+          <SectionLabel>Search results</SectionLabel>
           <h2 className="mt-3 text-[30px] font-light leading-tight tracking-[-0.025em] text-text">
             {hotels.length} propert{hotels.length === 1 ? 'y' : 'ies'} meet your constraints
           </h2>
           <p className="mt-2 text-[12.5px] text-muted">
-            Every figure below is read from the provider page listed under each option.
+            Prices come from search results. Taskey checks the selected listing after approval.
           </p>
         </div>
         <Button variant="outline" size="sm" icon={MapIcon} onClick={() => setMapOpen(true)}>

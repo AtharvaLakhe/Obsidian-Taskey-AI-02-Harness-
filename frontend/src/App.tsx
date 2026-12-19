@@ -31,6 +31,8 @@ export default function App() {
   const setError = useTaskey((s) => s.setError)
   const setTrayOpen = useTaskey((s) => s.setTrayOpen)
   const trayOpen = useTaskey((s) => s.trayOpen)
+  const reset = useTaskey((s) => s.reset)
+  const noOptions = useTaskey((s) => s.state === 'WAITING_FOR_APPROVAL' && !s.hotels.length)
 
   useHealth()
 
@@ -132,6 +134,17 @@ export default function App() {
         <Header />
 
         <main className="relative flex min-h-0 flex-1 flex-col">
+          {(state === 'CANCELLED' || state === 'FAILED' || state === 'CHECKOUT_READY' || noOptions) && (
+            <button
+              className="z-10 mx-auto mt-2 rounded-lg border border-line px-4 py-2 text-sm text-accent"
+              onClick={() => {
+                sessionStorage.removeItem(TASK_KEY)
+                reset()
+              }}
+            >
+              Start new search
+            </button>
+          )}
           <AnimatePresence mode="wait">
             <motion.div
               key={screen}

@@ -220,10 +220,9 @@ def rank(
 
 
 def pick_three(hotels: list[Hotel]) -> dict[str, Hotel | None]:
-    """Best Overall / Best Value / Best Location, per spec section 6."""
+    """Use the caller's ranked order, preserving the user's active optimization."""
     if not hotels:
         return {"best_overall": None, "best_value": None, "best_location": None}
-    ranked = rank(list(hotels))
     by_value = sorted(
         [h for h in hotels if h.effective_total],
         key=lambda h: (h.effective_total or 0) / max(h.rating or 0.1, 0.1),
@@ -233,7 +232,7 @@ def pick_three(hotels: list[Hotel]) -> dict[str, Hotel | None]:
         key=lambda h: h.distance_km["city_centre"],
     )
     return {
-        "best_overall": ranked[0],
+        "best_overall": hotels[0],
         "best_value": by_value[0] if by_value else None,
         "best_location": by_location[0] if by_location else None,
     }

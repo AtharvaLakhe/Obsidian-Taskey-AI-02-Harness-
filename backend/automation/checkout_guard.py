@@ -112,6 +112,7 @@ class CheckoutGuard:
         self.stage = CheckoutStage.SEARCH
         self.boundary_reached = False
         self.emergency_stopped = False
+        self.control_confirmed = False
         self.trail: list[str] = []
 
     # -- controls ----------------------------------------------------------
@@ -229,7 +230,7 @@ class CheckoutGuard:
                     matched=[bad],
                 )
         for ok in ALLOWED_DRAFT_FIELDS:
-            if ok.replace("-", "") in token.replace("-", ""):
+            if ok.replace("-", "") == token.replace("-", ""):
                 return GuardVerdict(Decision.ALLOW, "permitted draft field", self.stage)
         return GuardVerdict(
             Decision.BLOCK,
@@ -246,6 +247,8 @@ class CheckoutGuard:
         unreadable - an empty page is an unknown page, never a safe one, because a
         blank render (bot challenge, failed load) has no buttons to find.
         """
+        if self.emergency_stopped or self.boundary_reached:
+            return GuardVerdict(Decision.BLOCK, "automation frozen", self.stage, True)
         if hits := self._url_commitment_hits(url):
             self.boundary_reached = True
             return GuardVerdict(
@@ -271,6 +274,14 @@ class CheckoutGuard:
 
     # -- helpers -----------------------------------------------------------
 
+    def confirm_visible_control(self, labels: list[str]) -> bool:
+        """A frozen browser alone is insufficient evidence for checkout readiness."""
+        self.control_confirmed = (
+            self.boundary_reached and not self.emergency_stopped
+            and any(self._text_commitment_hits(label) for label in labels)
+        )
+        return self.control_confirmed
+
     @staticmethod
     def _text_commitment_hits(text: str) -> list[str]:
         low = (text or "").lower()
@@ -289,6 +300,7 @@ class CheckoutGuard:
             "stage": self.stage.value,
             "boundary_reached": self.boundary_reached,
             "emergency_stopped": self.emergency_stopped,
+            "control_confirmed": self.control_confirmed,
             "terminal_stage": TERMINAL_STAGE.get(self.provider, CheckoutStage.REVIEW).value,
             "trail": list(self.trail),
         }
