@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 from harness import browser_agent
 from paths import CACHE, DESKTOP, ROOT
 from services import desktop_ocr
+from services.window_lifetime import TITLE
 from services.events import bus
 
 router = APIRouter(prefix="/api")
@@ -150,6 +151,7 @@ class GoalRun:
     process: Any = None
     answer_event: Any = field(default_factory=threading.Event)
     reply: bool = False
+    hidden: list[int] = field(default_factory=list)
     _confirm_seq: int = 0
     milestones: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
@@ -431,8 +433,43 @@ def _reader(run: GoalRun, prompt: str) -> None:
     _finish(run, code)
 
 
+def _taskey_windows() -> list[int]:
+    """Taskey's own desktop windows (Edge app mode), found the way the launcher finds them."""
+    try:
+        import win32gui
+        found: list[int] = []
+
+        def collect(handle, _):
+            if (win32gui.IsWindowVisible(handle) and win32gui.GetClassName(handle).startswith("Chrome_WidgetWin")
+                    and TITLE in win32gui.GetWindowText(handle)):
+                found.append(handle)
+
+        win32gui.EnumWindows(collect, None)
+        return found
+    except Exception:
+        return []
+
+
+def _show_taskey(run: GoalRun, show: bool) -> None:
+    """Live goals minimize Taskey: the agent should see the user's desktop, not the goal
+    text on Taskey's own page, which Gemini has refused as a prompt injection."""
+    if not (DESKTOP and run.mode == "live"):
+        return
+    try:
+        import win32con
+        import win32gui
+        handles = run.hidden if show else _taskey_windows()
+        for handle in handles:
+            if win32gui.IsWindow(handle):
+                win32gui.ShowWindow(handle, win32con.SW_RESTORE if show else win32con.SW_MINIMIZE)
+        run.hidden = [] if show else handles
+    except Exception:
+        pass
+
+
 def _finish(run: GoalRun, code: int | None) -> None:
     global _active
+    _show_taskey(run, True)
     with _lock:
         run.confirmation = None
         run.activity = None
@@ -579,6 +616,7 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
         while len(RUNS) > MAX_RUNS:
             RUNS.pop(next(iter(RUNS)))
     _loop = asyncio.get_running_loop()
+    _show_taskey(run, False)
     if run.engine == "browser":
         _emit(run, "goal_started", f"{'Live' if mode == 'live' else 'Dry run'} in Chrome: {goal}",
               snapshot=run.snapshot(with_steps=False))

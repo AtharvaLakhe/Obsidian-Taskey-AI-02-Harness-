@@ -19,9 +19,33 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
         self.addAsyncCleanup(self.client.aclose)
 
+    async def test_chat_runs_on_gemini(self):
+        import json
+        seen = {}
+
+        def gemini(request):
+            seen["url"] = str(request.url)
+            seen["auth"] = request.headers["authorization"]
+            seen["body"] = json.loads(request.content)
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"kind":"reply","text":"hi"}'}}]})
+
+        real = httpx.AsyncClient
+        with patch.object(chat.credentials, "get", lambda name: "test-key"), \
+                patch.object(chat.httpx, "AsyncClient",
+                             lambda **kw: real(transport=httpx.MockTransport(gemini), **kw)):
+            raw = await chat.ask_model([{"role": "user", "content": "hello"}])
+        self.assertEqual(raw, '{"kind":"reply","text":"hi"}')
+        self.assertEqual(seen["url"], "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(seen["auth"], "Bearer test-key")
+        self.assertEqual(seen["body"]["model"], chat.CHAT_MODEL)
+
+        with patch.object(chat.credentials, "get", lambda name: ""), self.assertRaises(chat.ChatError) as err:
+            await chat.ask_model([{"role": "user", "content": "hello"}])
+        self.assertIn("Gemini API key in Settings", str(err.exception))
+
     async def test_draft_never_opens_browser_or_sends(self):
         with (
-            patch.object(chat, "ask_opensky", AsyncMock(return_value=(
+            patch.object(chat, "ask_model", AsyncMock(return_value=(
                 '{"kind":"draft","subject":"Running late","text":"Hi Priya, I will be late."}'
             ))),
             patch.object(chat.subprocess, "Popen") as launch,
@@ -33,7 +57,7 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unclear_research_asks_before_calling_provider(self):
         with (
-            patch.object(chat, "ask_opensky", AsyncMock(return_value='{"kind":"clarify","text":"Which city?"}')),
+            patch.object(chat, "ask_model", AsyncMock(return_value='{"kind":"clarify","text":"Which city?"}')),
             patch.object(chat, "OlostepClient") as provider,
         ):
             provider.return_value.use_cache = False
@@ -44,7 +68,7 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_research_uses_only_planned_query_and_returns_real_source(self):
         with (
-            patch.object(chat, "ask_opensky", AsyncMock(side_effect=[
+            patch.object(chat, "ask_model", AsyncMock(side_effect=[
                 '{"kind":"search","text":"Microsoft Edge release notes"}',
                 '{"kind":"reply","text":"See the release notes [1]."}',
             ])) as model,

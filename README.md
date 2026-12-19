@@ -8,12 +8,12 @@ Taskey is a local agent harness for Windows. It runs the React client and FastAP
 
 Chat is the home screen. The **Desktop** and **Travel** buttons open the existing skills.
 
-- **Chat** and **Email draft** use the model client from [Saad Kamal’s Opensky v0.9.2](https://github.com/saadkamal/opensky/tree/v0.9.2) with local Ollama. Chat sends text to the model and can ask for missing details before drafting.
-- **Research** sends a public search query to Olostep, reads up to four results, and uses the local model to summarize the evidence. Connect Olostep in Settings. Research uses credits and carries source links in the response. Avoid including personal information in public research requests.
+- **Chat** and **Email draft** use Gemini (add your key in Settings). Chat sends text to Google and can ask for missing details before drafting.
+- **Research** sends a public search query to Olostep, reads up to four results, and uses Gemini to summarize the evidence. Connect Olostep in Settings. Research uses credits and carries source links in the response. Avoid including personal information in public research requests.
 - **Open Taskey browser**, source links, and webmail handoff use a dedicated Microsoft Edge profile. Sign in yourself. Review and copy a draft, then paste and send it yourself in webmail. The chat has no browser write or desktop input tools.
 - The transcript is kept in memory for the current Taskey window.
 
-Install the source checkout’s Opensky dependency with `pwsh scripts/install_opensky.ps1`. For an installed Taskey desktop build, use `pwsh scripts/install_opensky.ps1 -InstalledTaskey` from this repo. The script needs Git and Node.js 24. Run Ollama and pull the configured `LOCAL_MODEL` (`qwen3.5:4b` by default). Chat uses `OLLAMA_BASE_URL` on loopback.
+Chat needs a Gemini API key, added in Settings. No other install step is needed.
 
 The source tree is version 1.2.0 in development. The download page still serves 1.1.5, the travel-only release.
 

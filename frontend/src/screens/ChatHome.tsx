@@ -177,7 +177,7 @@ export function ChatHome({ active }: { active: boolean }) {
           ))}
         </div>
         {busy && <p className="mt-4 px-2 text-sm text-muted" role="status">
-          {entries.at(-1)?.mode === 'research' ? 'Checking the request and researching public sources…' : 'Opensky is preparing a reply…'}
+          {entries.at(-1)?.mode === 'research' ? 'Checking the request and researching public sources…' : 'Taskey is preparing a reply…'}
         </p>}
       </div>
 
@@ -217,7 +217,7 @@ export function ChatHome({ active }: { active: boolean }) {
             ? recorded ? 'Switch to live data in Settings to research the web.'
               : connected ? 'Public queries use Olostep credits. Keep personal details out of research requests.'
                 : 'Connect Olostep in Settings to research the web.'
-            : 'Opensky uses local Ollama. You handle sign-ins and sends in the browser.'}
+            : 'Taskey chats with Gemini. You handle sign-ins and sends in the browser.'}
         </p>
       </form>
     </section>

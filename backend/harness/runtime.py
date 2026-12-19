@@ -9,7 +9,7 @@ integrations work:
   plugin registration - those exist only in the TypeScript runtime.
 
   So `create_agent` / `delegate_task` are OUR orchestration on top of real DSH calls.
-Travel and workflow LLM calls use DSH. General chat uses the Opensky provider client.
+Travel and workflow LLM calls use DSH. General chat calls Gemini directly.
 
 The model is a local Qwen3.5-4B served by Ollama. The harness is genuinely DSH; the
 model is not a DeepSeek model, and the UI says so.
