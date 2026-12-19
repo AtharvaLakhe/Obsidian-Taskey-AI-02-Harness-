@@ -1,11 +1,14 @@
 """Simulate window lifetime and idle connections without launching an app."""
 import asyncio
+import runpy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch, Mock
 
-from fastapi import WebSocketDisconnect
+import httpx
+from fastapi import FastAPI, WebSocketDisconnect
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
@@ -28,6 +31,31 @@ class Window:
 
 
 class LifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_upgrade_bypasses_cached_root_and_serves_desktop_html(self):
+        # Simulate a frozen build without mounting static files on the shared API.
+        app = FastAPI(version="2.3.4")
+        with tempfile.TemporaryDirectory() as folder:
+            web = Path(folder) / "web"
+            web.mkdir()
+            (web / "index.html").write_text(
+                "<head><title>Taskey · Travel planner</title></head>", encoding="utf8"
+            )
+            with patch.object(sys, "_MEIPASS", folder, create=True), patch("main.app", app):
+                desktop = runpy.run_path(str(Path(__file__).resolve().parents[1] / "backend/desktop.py"))
+            with patch.object(Path, "is_file", return_value=True), patch("subprocess.Popen") as launch:
+                desktop["launch"]()
+            url = next(arg.removeprefix("--app=") for arg in launch.call_args.args[0]
+                       if arg.startswith("--app="))
+            self.assertEqual(url, f"http://127.0.0.1:48732/?v={app.version}")
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                         base_url=desktop["ADDRESS"]) as client:
+                for path in (url, "/", "/index.html"):
+                    response = await client.get(path)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["cache-control"], "no-store")
+                    self.assertIn(TITLE, response.text)
+                    self.assertIn('name="taskey-desktop"', response.text)
+
     def test_window_open_without_websockets_or_heartbeats(self):
         life = WindowLifetime()
         for now in (0, 2, 35, 91, 600, 1800):

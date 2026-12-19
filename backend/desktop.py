@@ -22,6 +22,9 @@ from paths import DATA
 
 PORT = 48732
 ADDRESS = f"http://127.0.0.1:{PORT}"
+# An older cached "/" can bypass index() entirely, including its no-store
+# header, Windows title and page heartbeat. Keep the same storage origin.
+LAUNCH_URL = f"{ADDRESS}/?v={app.version}"
 WEB = Path(sys._MEIPASS) / "web"
 lifetime = WindowLifetime()
 
@@ -38,6 +41,7 @@ def record(event: str):
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/index.html", response_class=HTMLResponse)
 async def index():
     html = (WEB / "index.html").read_text(encoding="utf8")
     html = html.replace("Taskey · Travel planner", TITLE, 1)
@@ -67,7 +71,7 @@ def self_test():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url=ADDRESS) as client:
                 assert (await client.get("/api/health")).json()["desktop"]
-                response = await client.get("/")
+                response = await client.get(LAUNCH_URL)
                 assert TITLE in response.text and 'name="taskey-desktop"' in response.text
                 assert response.headers["Cache-Control"] == "no-store"
                 assert (await client.get("/art/coast.webp")).is_success
@@ -83,7 +87,7 @@ def launch():
     edge = next((p for p in paths if p.is_file()), None)
     if not edge:
         raise OSError("Taskey needs Microsoft Edge. Install Edge and reopen Taskey.")
-    subprocess.Popen([str(edge), f"--app={ADDRESS}", f"--user-data-dir={DATA / 'app-profile'}",
+    subprocess.Popen([str(edge), f"--app={LAUNCH_URL}", f"--user-data-dir={DATA / 'app-profile'}",
                       "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--window-size=1370,920"])
 
 
@@ -124,8 +128,11 @@ def run():
             if lifetime.should_exit(present, started, time.monotonic()):
                 break
             time.sleep(.35)
-        record("Shutdown requested after last window closed" if present is False
-               else "Shutdown requested after losing window signals")
+        if lifetime.last_native is None and lifetime.last_signal is None:
+            record("Startup timed out without a window or page signal")
+        else:
+            record("Shutdown requested after last window closed" if present is False
+                   else "Shutdown requested after losing window signals")
         server.should_exit = True
         # An in-flight SDK call on an executor thread can outlive asyncio
         # cancellation. Bound the wait for this desktop process only.
