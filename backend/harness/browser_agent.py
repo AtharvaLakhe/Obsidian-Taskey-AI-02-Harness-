@@ -219,7 +219,9 @@ def run_goal(run: Any, ask: Any, record: Any, browser: Browser | None = None) ->
     `record(step)` publishes a finished step. Sets run.result_status / run.result."""
     browser = browser or Browser()
     live = run.mode == "live"
-    contents: list[dict[str, Any]] = [{"role": "user", "parts": [{"text": f"Goal: {run.goal}\nPage: (no tab yet)"}]}]
+    lessons = getattr(run, "lessons", "")
+    first = f"Goal: {run.goal}\n" + (f"{lessons}\n" if lessons else "") + "Page: (no tab yet)"
+    contents: list[dict[str, Any]] = [{"role": "user", "parts": [{"text": first}]}]
     opened = False
     for turn in range(1, MAX_STEPS + 1):
         if run.state == "stopped":

@@ -4,6 +4,7 @@ A fake freefall replaces the real one and the browser is never opened.
 """
 import asyncio
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from harness import desktop, email_skill  # noqa: E402
+from harness import agentic, desktop, email_skill  # noqa: E402
 
 FAKE = [sys.executable, str(ROOT / "tests" / "fake_freefall.py")]
 GOAL = ('Go through brave open gmail then compose a mail to "ashaymalode@gmail.com" message a poem '
@@ -51,6 +52,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(desktop, "ensure_config", lambda: None))
         self.enterContext(patch.object(desktop, "_active", None))
         self.enterContext(patch.object(desktop, "gemini_key", lambda: "test-key"))
+        self.enterContext(patch.object(agentic, "MEMORY_FILE", Path(self.enterContext(tempfile.TemporaryDirectory())) / "memory.jsonl"))
         self.enterContext(patch.object(desktop.time, "sleep", lambda s: None))
         self.opened = []
         self.enterContext(patch.object(email_skill, "open_compose", lambda p: self.opened.append(p)))

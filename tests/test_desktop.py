@@ -5,6 +5,7 @@ keyboard, mouse or screen.
 """
 import asyncio
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -14,7 +15,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from fastapi import HTTPException  # noqa: E402
 
-from harness import desktop  # noqa: E402
+from harness import agentic, desktop  # noqa: E402
 from services.events import bus  # noqa: E402
 
 FAKE = [sys.executable, str(ROOT / "tests" / "fake_freefall.py")]
@@ -26,6 +27,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(desktop, "ensure_config", lambda: None))
         self.enterContext(patch.object(desktop, "_active", None))
         self.enterContext(patch.object(desktop, "gemini_key", lambda: "test-key"))
+        self.enterContext(patch.object(agentic, "MEMORY_FILE", Path(self.enterContext(tempfile.TemporaryDirectory())) / "memory.jsonl"))
         desktop.RUNS.clear()
 
     async def asyncTearDown(self):

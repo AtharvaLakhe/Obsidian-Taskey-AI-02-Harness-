@@ -36,7 +36,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from harness import browser_agent, email_skill
+from harness import agentic, browser_agent, email_skill
 from paths import CACHE, DESKTOP, ROOT
 from services import desktop_ocr
 from services.window_lifetime import TITLE
@@ -156,6 +156,8 @@ class GoalRun:
     email: Any = None
     scheduled: list[dict[str, Any]] = field(default_factory=list)
     timers: list[Any] = field(default_factory=list)
+    stages: dict[str, dict[str, Any]] = field(default_factory=agentic.new_stages)
+    lessons: str = ""
     _confirm_seq: int = 0
     milestones: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
@@ -179,6 +181,7 @@ class GoalRun:
             "milestones": self.milestones[:], "completed": self.completed[:],
             "activity": self.activity, "question": self.question,
             "email": self.email.as_dict() if self.email else None, "scheduled": self.scheduled[:],
+            "stages": [dict(v) for v in self.stages.values()],
         }
         if with_steps:
             data["steps"] = [s.__dict__ for s in self.steps]
@@ -220,6 +223,11 @@ def _browser_ask(run: GoalRun, step: Step, action: str, reason: str) -> bool:
 
 
 def _browser_record(run: GoalRun, step: Step) -> None:
+    if run.engine == "browser" and run.stages["plan"]["status"] != "done":
+        _stage(run, "plan", "done", "Gemini picks each action from the live page")
+    _stage(run, "act", "active", step.command)
+    if run.engine == "browser":
+        _stage(run, "monitor", "active", f"Step {run.turns}: reading the page")
     _emit(run, "goal_step", f"{step.id} {step.command}", step=step.__dict__)
 
 
@@ -233,6 +241,38 @@ def _emit(run: GoalRun, event: str, message: str, status: str = "running", **dat
                  status=status, provider="freefall", data=payload),
         _loop,
     )
+
+
+def _stage(run: GoalRun, key: str, status: str, detail: str = "", component: str | None = None) -> None:
+    """Move one stage of the agentic loop. Only a status change is published to the tray;
+    detail updates ride along in the run snapshot."""
+    changed = run.stages[key]["status"] != status
+    agentic.set_stage(run.stages, key, status, detail, component)
+    if changed:
+        stage = run.stages[key]
+        _emit(run, "agent_stage", f"{stage['label']}: {stage['detail'] or status}", stage=dict(stage))
+
+
+def _begin(run: GoalRun) -> None:
+    """Understand the goal and recall similar past goals before any planning starts."""
+    if run.engine == "email":
+        what = "An email goal: Gemini writes the email, Gmail opens prefilled, freefall presses Send"
+    elif run.engine == "browser":
+        what = "A web goal for the browser-harness agent in Chrome"
+    else:
+        n = len(run.milestones)
+        what = f"{n} task{'s' if n != 1 else ''} in order for the freefall desktop agent"
+    _stage(run, "understand", "done", what)
+    episodes = agentic.recall(run.goal) if run.mode == "live" else []
+    run.lessons = agentic.lessons(episodes)
+    if episodes:
+        good = sum(e.get("outcome") == "achieved" for e in episodes)
+        _stage(run, "recall", "done", f"{len(episodes)} similar past goal{'s' if len(episodes) != 1 else ''} "
+                                      f"({good} achieved) given to the planner as notes")
+    else:
+        _stage(run, "recall", "done", "No similar past goal in memory yet" if run.mode == "live"
+               else "Dry run: memory is not used")
+    _stage(run, "plan", "active", "Gemini is planning the first move", component=run.model or None)
 
 
 # ---------------------------------------------------------------------------
@@ -249,6 +289,7 @@ def _handle_line(run: GoalRun, raw: str) -> None:
 
     if m := TURN.match(line):
         run.turns = run._turn_offset + int(m[1])
+        _stage(run, "monitor", "active", f"Turn {run.turns}: reading the screen")
         return
     if m := CMD.match(line):
         step = Step(id=f"{run._attempt}.{m[1]}" if run._attempt > 1 else m[1], command=m[2])
@@ -259,6 +300,9 @@ def _handle_line(run: GoalRun, raw: str) -> None:
         run.pending.append(step)
         if run.state == "starting":
             run.state = "running"
+        if run.stages["plan"]["status"] != "done":
+            _stage(run, "plan", "done", "Gemini plans each move from the live screen")
+        _stage(run, "act", "active", m[2])
         return
     step = run.pending[0] if run.pending else None
     if step and POSTED.match(line):
@@ -289,6 +333,7 @@ def _handle_line(run: GoalRun, raw: str) -> None:
         return
     if m := RESULT.match(line):
         run.result_status = m[1].strip()
+        _stage(run, "evaluate", "active", f"freefall checked the screen and reported '{run.result_status}'")
         claimed = (m[4] or "").strip()
         claimed = re.sub(r"^model claimed: ", "", claimed)
         run.result = claimed or None
@@ -396,6 +441,8 @@ def _reader(run: GoalRun, prompt: str) -> None:
                     break
                 prompt = _milestone_prompt(run)
                 retried = False
+                _stage(run, "evaluate", "active", f"Task {len(run.completed)} of {len(run.milestones)} achieved. "
+                                                  "Goal not yet achieved, continuing")
                 run.activity = f"Working on task {len(run.completed) + 1} of {len(run.milestones)}."
                 _emit(run, "goal_progress", run.activity)
                 continue
@@ -404,6 +451,8 @@ def _reader(run: GoalRun, prompt: str) -> None:
                 and not run.full_permission and not retried
             ):
                 retried = True
+                _stage(run, "reflect", "active", f"'{run.result_status}': checking what already happened and "
+                                                 "retrying with a different approach")
                 run.activity = "Stuck. Taking a fresh look and retrying this task."
                 _emit(run, "goal_progress", run.activity)
                 text = ""
@@ -426,6 +475,7 @@ def _reader(run: GoalRun, prompt: str) -> None:
                     "What happened on screen? If you already completed this task, mark it complete to continue."
                 )
                 run.activity = run.error or f"The driver reported {run.result_status}."
+                _stage(run, "reflect", "active", "Asking you what happened before going on")
                 with _lock:
                     if run.state != "stopped":
                         run.state = "needs_input"
@@ -496,9 +546,43 @@ def _finish(run: GoalRun, code: int | None) -> None:
             event, message, status = "goal_failed", run.error, "failed"
         if _active is run:
             _active = None
+    _close_loop(run)
     _emit(run, event, message, status=status, snapshot=run.snapshot(with_steps=False))
     if run.state == "done":
         _schedule_followups(run)
+
+
+def _close_loop(run: GoalRun) -> None:
+    """Goal achieved? Record the answer, the lesson, and the episode."""
+    for key in ("plan", "act", "monitor"):
+        if run.stages[key]["status"] == "active":
+            _stage(run, key, "done")
+        elif run.stages[key]["status"] == "pending":
+            _stage(run, key, "skipped", "Not reached")
+    outcome = {"done": "achieved", "stopped": "stopped"}.get(run.state, "failed")
+    if outcome == "achieved":
+        _stage(run, "evaluate", "done", "Goal achieved: " + (run.result or "finished").replace("\n", "; ")[:160])
+        if run.stages["reflect"]["status"] == "active":
+            _stage(run, "reflect", "done", "Recovered after a retry")
+        else:
+            _stage(run, "reflect", "skipped", "Nothing to correct")
+    else:
+        _stage(run, "evaluate", "failed", "Stopped by you" if outcome == "stopped" else
+               "Goal not achieved: " + (run.error or "unknown")[:160])
+        _stage(run, "reflect", "done", "Stopped runs teach nothing" if outcome == "stopped" else
+               "The reason is kept so the next similar goal is planned with it in mind")
+    if run.mode != "live" or outcome == "stopped":
+        _stage(run, "remember", "skipped", "Dry runs are not remembered" if run.mode != "live"
+               else "Stopped runs are not remembered")
+        return
+    try:
+        seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run.started_at)).total_seconds()
+        agentic.remember(run.goal, run.engine, outcome, "" if outcome == "achieved" else run.error or "",
+                         len(run.steps), seconds)
+        _stage(run, "remember", "done", "Episode saved to local memory: "
+               + ("success documented" if outcome == "achieved" else "failure and its reason kept"))
+    except OSError:
+        _stage(run, "remember", "failed", "Could not write the memory file")
 
 
 # ---------------------------------------------------------------------------
@@ -559,8 +643,9 @@ def ensure_config() -> None:
 
 def _milestone_prompt(run: GoalRun) -> str:
     task = run.milestones[len(run.completed)]
+    notes = f"\n\n{run.lessons}" if run.lessons and run.engine == "desktop" else ""
     if len(run.milestones) == 1:
-        return task
+        return task + notes
     previous_tasks = "\n".join(run.milestones[:len(run.completed)])
     context = f"Previously completed tasks, for reference only:\n{previous_tasks}\n" if previous_tasks else ""
     return (
@@ -568,6 +653,7 @@ def _milestone_prompt(run: GoalRun) -> str:
         f"{context}"
         "Inspect the current screen to verify the result before finishing. Leave the result open if appropriate. "
         "Ask the user if information or manual sign-in is needed. Never redo prior tasks."
+        f"{notes}"
     )
 
 
@@ -629,6 +715,7 @@ def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: boo
         while len(RUNS) > MAX_RUNS:
             RUNS.pop(next(iter(RUNS)))
     _loop = asyncio.get_running_loop()
+    _begin(run)
     _show_taskey(run, False)
     if run.engine == "browser":
         _emit(run, "goal_started", f"{'Live' if mode == 'live' else 'Dry run'} in Chrome: {goal}",
@@ -656,9 +743,13 @@ def _email_flow(run: GoalRun, plan: Any = None) -> None:
     if plan is None:
         run.engine = "desktop"
         run.milestones = split_goal(run.goal) if run.mode == "live" else [run.goal]
+        _stage(run, "understand", "done", "Not a sendable email after all: handed to the freefall desktop agent")
         _start_reader(run, _milestone_prompt(run))
         return
     run.email = plan
+    _stage(run, "plan", "done", f"Gemini wrote \"{plan.subject}\" to {', '.join(plan.to)}"
+           + (f"; send again in {', '.join(f'{m:g}' for m in plan.send_again_after_minutes)} min"
+              if plan.send_again_after_minutes else ""))
     step = run.new_step("0.1", f"open Gmail compose to {', '.join(plan.to)}")
     step.gate = "allow"
     if run.mode == "dry-run" or not plan.send:
@@ -723,6 +814,7 @@ def _send_again(origin: GoalRun, plan: Any, entry: dict[str, Any]) -> None:
     entry["state"] = f"started as {run.goal_id}"
     plan = replace(plan, send_again_after_minutes=[])  # a repeat never schedules more repeats
     _emit(run, "goal_started", f"Scheduled: {entry['what']}", snapshot=run.snapshot(with_steps=False))
+    _begin(run)
     _show_taskey(run, False)
     _email_flow(run, plan)
 
