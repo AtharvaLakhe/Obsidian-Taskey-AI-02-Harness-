@@ -502,6 +502,18 @@ export interface GoalConfirmation {
   expires_in_s?: number | null
 }
 
+export type AgentStageKey = 'understand' | 'recall' | 'plan' | 'act' | 'monitor' | 'evaluate' | 'reflect' | 'remember'
+
+/** One stage of the agentic loop, moved only by real run events. */
+export interface AgentStage {
+  key: AgentStageKey
+  label: string
+  component: string
+  status: 'pending' | 'active' | 'done' | 'failed' | 'skipped'
+  detail: string
+  at: string | null
+}
+
 export interface Goal {
   goal_id: string
   goal: string
@@ -516,6 +528,8 @@ export interface Goal {
   activity?: string | null
   question?: string | null
   full_permission?: boolean
+  engine?: string
+  stages?: AgentStage[]
   result?: string | null
   error?: string | null
   started_at?: string | null

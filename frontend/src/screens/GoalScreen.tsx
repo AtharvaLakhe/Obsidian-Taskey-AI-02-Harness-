@@ -2,6 +2,8 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import {
   Check,
+  CircleDashed,
+  RotateCcw,
   CircleSlash,
   Hand,
   MessageSquareQuote,
@@ -19,7 +21,7 @@ import { useTaskey } from '../stores/useTaskey'
 import { useNow } from '../hooks/useTaskeyHooks'
 import { clock, cx, elapsedFrom } from '../lib/format'
 import { stateLabel } from '../lib/goal'
-import type { Goal, GoalStep } from '../types/contract'
+import type { AgentStage, Goal, GoalStep } from '../types/contract'
 
 const GATE = {
   allow: { label: 'Allowed', tone: 'success' as const, icon: ShieldCheck },
@@ -58,6 +60,11 @@ export function GoalScreen() {
                   'Dry run'
                 )}
               </Pill>
+            )}
+            {goal?.engine && (
+              <span className="rounded-lg border border-accent/40 px-2 py-0.5 text-text" title="Agent running this goal">
+                {AGENT[goal.engine] ?? goal.engine}
+              </span>
             )}
             {goal?.model && (
               <span className="rounded-lg border border-line px-2 py-0.5" title="Model driving the desktop">
@@ -123,6 +130,7 @@ export function GoalScreen() {
         {goal?.state === 'needs_confirmation' && goal.confirmation && <ConfirmCard goal={goal} now={now} />}
         {goal?.state === 'needs_input' && <ClarifyGoal goal={goal} />}
         {goal?.activity && <p role="status" className="mb-4 text-sm text-muted">{goal.activity}</p>}
+        {goal?.stages && goal.stages.length > 0 && <AgentLoop stages={goal.stages} finished={finished} />}
         {goal?.milestones && goal.milestones.length > 1 && (
           <ol className="mb-6 space-y-2 rounded-2xl border border-line p-4 text-sm text-text" aria-label="Task progress">
             {goal.milestones.map((task, index) => (
@@ -206,6 +214,76 @@ function ClarifyGoal({ goal }: { goal: Goal }) {
       </div>
       {error && <p role="alert" className="text-error">{error}</p>}
     </form>
+  )
+}
+
+const AGENT: Record<string, string> = { desktop: 'freefall desktop agent', browser: 'browser-harness agent', email: 'Email agent + freefall' }
+
+function AgentLoop({ stages, finished }: { stages: AgentStage[]; finished: boolean }) {
+  const reflecting = stages.find((s) => s.key === 'reflect')?.status === 'active' && !finished
+  return (
+    <section aria-label="Agentic AI loop" className="mb-6 rounded-2xl border border-line bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-[17px] text-text">Agentic AI loop</h2>
+        <p className="text-[12.5px] text-muted">
+          {reflecting ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-warning">
+              <RotateCcw size={12} /> Goal not achieved yet: reflecting, then planning again
+            </span>
+          ) : (
+            'Plan, act and monitor repeat until the result check says the goal is achieved'
+          )}
+        </p>
+      </div>
+      <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {stages.map((st, i) => (
+          <StageCell key={st.key} stage={st} index={i + 1} />
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function StageCell({ stage, index }: { stage: AgentStage; index: number }) {
+  const active = stage.status === 'active'
+  return (
+    <li
+      aria-current={active ? 'step' : undefined}
+      className={cx(
+        'min-w-0 rounded-xl border px-3 py-2.5 transition-colors',
+        active && 'border-accent/60 bg-accent/[0.07]',
+        stage.status === 'done' && 'border-line',
+        stage.status === 'failed' && 'border-error/40 bg-error/[0.05]',
+        (stage.status === 'pending' || stage.status === 'skipped') && 'border-dashed border-line opacity-60',
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <span className="grid size-5 shrink-0 place-items-center text-[11px] font-semibold">
+          {active ? (
+            <Pulse />
+          ) : stage.status === 'done' ? (
+            <Check size={14} className="text-accent" />
+          ) : stage.status === 'failed' ? (
+            <CircleSlash size={14} className="text-error" />
+          ) : stage.status === 'skipped' ? (
+            <CircleDashed size={14} className="text-muted" />
+          ) : (
+            <span className="tabnum text-muted">{index}</span>
+          )}
+        </span>
+        <span className={cx('truncate text-[13.5px] font-semibold', active ? 'text-text' : 'text-text/90')}>
+          {stage.label}
+        </span>
+      </div>
+      <div className="mt-0.5 truncate pl-7 text-[11.5px] text-muted" title={stage.component}>
+        {stage.component}
+      </div>
+      {stage.detail && (
+        <p className="mt-1.5 line-clamp-2 pl-7 text-[12.5px] leading-snug text-text/80 [overflow-wrap:anywhere]" title={stage.detail}>
+          {stage.detail}
+        </p>
+      )}
+    </li>
   )
 }
 
