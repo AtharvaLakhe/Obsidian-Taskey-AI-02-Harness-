@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import os
 import json
+import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,7 @@ from typing import Any
 
 from harness.runtime import ToolSpec, runtime
 from providers import booking
+from providers.travel import airport, airports, hotel_city
 from schemas.models import (
     AgentState,
     AgentStatus,
@@ -103,7 +105,10 @@ INTENT_TOOL = ToolSpec(
                 "TRUE ONLY if free cancellation is stated as mandatory."},
             "free_cancellation_preferred": {"type": "boolean", "description":
                 "TRUE if free cancellation is merely preferred."},
-            "min_rating": {"type": "number", "description": "Out of 5, only if stated"},
+            "min_rating": {"type": "number", "description": "Guest review score out of 5, never hotel stars"},
+            "min_stars": {"type": "integer", "minimum": 1, "maximum": 5,
+                          "description": "Minimum hotel class, e.g. 4 for a four-star hotel"},
+            "near_airport": {"type": "boolean", "description": "True for a stay near the airport"},
             "near_transport": {"type": "boolean", "description":
                 "TRUE if good transport connectivity matters. Always a preference."},
         },
@@ -280,20 +285,30 @@ class Orchestrator:
             args = stay.model_dump() if stay else await runtime.structured(
                 task.session, system=INTENT_SYSTEM, prompt=task.request, tool=INTENT_TOOL
             )
+            data = {k: v for k, v in (args or {}).items() if v not in (None, "", [], 0)}
+            if not stay:
+                if not data.get("city") and re.search(r"\bnagpur\b", task.request, re.I):
+                    data["city"] = "Nagpur"
+                if task.requirements.near_airport or re.search(
+                    r"\b(?:near(?:est|by)?|close to|next to|by)\s+(?:\w+\s+){0,4}airport\b",
+                    task.request, re.I
+                ):
+                    data["near_airport"] = True
+                stars = re.search(r"\b([1-5])\s*[- ]?\s*(?:stars?\b|★)", task.request, re.I)
+                if stars:
+                    data["min_stars"] = int(stars[1])
+                    if not re.search(r"\b(?:reviews?|rated|rating)\b", task.request, re.I):
+                        data.pop("min_rating", None)
+                if task.requirements.min_stars:
+                    data["min_stars"] = task.requirements.min_stars
+            data["raw_request"] = task.request
+            task.requirements = Requirements.model_validate(data)
+            self._reconcile_dates(task.requirements)
         except Exception as exc:
             await self._agent_fail(task, "orchestrator", f"intent extraction failed: {exc}")
             task.error = str(exc)
             await self._set_state(task, WorkflowState.FAILED)
             return
-
-        if args:
-            data = {k: v for k, v in args.items() if v not in (None, "", [], 0)}
-            # The model may return nights without dates, or vice versa. Reconcile
-            # deterministically rather than trusting it to do arithmetic.
-            for field, value in data.items():
-                if hasattr(task.requirements, field):
-                    setattr(task.requirements, field, value)
-            self._reconcile_dates(task.requirements)
 
         self._apply_limit(task)
         found = [k for k in ("city", "check_in", "check_out", "guests", "budget_total")
@@ -335,6 +350,10 @@ class Orchestrator:
     @staticmethod
     def _reconcile_dates(req: Requirements) -> None:
         """Fill the derivable date field. Deterministic - never asks the model."""
+        if req.city:
+            req.city = hotel_city(req.city)
+        if req.near_airport:
+            req.attractions = [name for name in req.attractions if "airport" not in name.casefold()]
         if req.check_in and req.check_out:
             try:
                 d1 = datetime.fromisoformat(req.check_in)
@@ -351,7 +370,7 @@ class Orchestrator:
 
     async def apply_clarification(self, task: Task, values: dict[str, Any]) -> None:
         for field, value in values.items():
-            if hasattr(task.requirements, field) and value not in (None, ""):
+            if field in Requirements.model_fields and (value not in (None, "") or field == "min_stars"):
                 setattr(task.requirements, field, value)
         self._reconcile_dates(task.requirements)
         self._apply_limit(task)
@@ -417,7 +436,7 @@ class Orchestrator:
                        f"Searching {booking.PROVIDER} for {req.city}",
                        provider=booking.PROVIDER, data={"url": url})
         try:
-            result = await task.olostep.scrape(url, formats=["markdown"], country="GB")
+            result = await task.olostep.scrape(url, formats=["markdown", "html"], country="GB")
         except MissingKeyError as exc:
             await self._agent_fail(task, "research", str(exc))
             return
@@ -432,6 +451,7 @@ class Orchestrator:
             retrieved_at=datetime.fromisoformat(result[FETCHED_AT_KEY]),
         )
         task.providers_searched.append(booking.PROVIDER)
+        booking.attach_listing_details(hotels, result.get("html_content") or "")
         task.properties_discovered += len(hotels)
         task.hotels.extend(hotels)
 
@@ -472,25 +492,29 @@ class Orchestrator:
                                    "route_calculated", f"Located {name}",
                                    data={"place": name,
                                          "coords": list(task.attraction_coords[name])})
-            city_coords = await geocode(req.city or "") if req.city and task.data_mode == DataMode.LIVE else None
-            if city_coords:
-                for h in task.hotels:
-                    # Hotel coordinates are not in the search listing; derive an
-                    # approximate position from the provider's own distance-from-centre
-                    # figure. Flagged as an estimate everywhere it surfaces.
-                    centre_km = h.distance_km.get("city_centre")
-                    if centre_km is not None and h.lat is None:
-                        h.lat = city_coords[0] + (centre_km / 111.0)
-                        h.lon = city_coords[1]
-                if task.attraction_coords:
-                    for h in task.hotels:
-                        intelligence.attach_attraction_distances(h, task.attraction_coords)
-                    best = min(task.hotels,
-                               key=lambda x: x.distance_km.get("city_centre") or 1e9)
-                    if best.lat is not None and best.lon is not None:
-                        task.route_order = intelligence.optimize_route(
-                            (best.lat, best.lon), task.attraction_coords
-                        )
+            if req.near_airport and req.city:
+                match = airport(req.city)
+                if match:
+                    info = airports()[0][match[1]]
+                    task.attraction_coords["airport"] = (info["lat"], info["lon"])
+                elif task.data_mode == DataMode.LIVE:
+                    coords = await geocode("airport", req.city)
+                    if coords:
+                        task.attraction_coords["airport"] = coords
+            # A distance from downtown cannot identify a hotel's bearing.
+            # Bound sequential lookups for listings missing coordinates.
+            lookups = 6
+            for h in task.hotels:
+                if not task.attraction_coords:
+                    break
+                if (h.lat is None and lookups and task.data_mode == DataMode.LIVE
+                        and "airport" not in h.distance_km and h.base_price
+                        and (not req.min_stars or (h.stars or 0) >= req.min_stars)
+                        and (not req.budget_total or h.base_price <= req.budget_total)):
+                    lookups -= 1
+                    if coords := await geocode(h.name, req.city):
+                        h.lat, h.lon = coords
+                intelligence.attach_attraction_distances(h, task.attraction_coords)
             task.agents["geographic"].findings.append(
                 f"{len(task.attraction_coords)} destinations geocoded"
             )
@@ -531,9 +555,11 @@ class Orchestrator:
         weights = intelligence.OPTIMIZATION_PRESETS.get(task.optimization)
         ranked = intelligence.rank(eligible, weights, req=req)
         task.hotels = ranked + [h for h, _ in rejected]
-        task.recommendations = intelligence.pick_three(ranked)
+        task.recommendations = intelligence.pick_three(ranked, req)
         best = task.recommendations.get("best_overall")
         if best:
+            if task.attraction_coords and best.lat is not None and best.lon is not None:
+                task.route_order = intelligence.optimize_route((best.lat, best.lon), task.attraction_coords)
             task.explanation = intelligence.explain(best, ranked)
         elif rejected:
             # Nothing cleared every hard constraint. Rather than show an empty screen,
@@ -545,10 +571,9 @@ class Orchestrator:
             task.near_misses = [h.id for h in near]
             reasons = {h.id: why for h, why in rejected}
             task.explanation = [
-                "No property met every hard constraint you set.",
+                "No stay matched every requirement.",
                 *[f"{h.name}: {reasons.get(h.id, 'rejected')}." for h in near],
-                "These are the closest options. Adjust the budget or relax a "
-                "requirement and Taskey will re-rank immediately.",
+                "Start a new search to adjust your budget, hotel class or location.",
             ]
         task.agents["decision"].findings.append(
             f"{len(ranked)} eligible, {len(rejected)} rejected on hard constraints"
@@ -624,7 +649,7 @@ class Orchestrator:
             eligible, intelligence.OPTIMIZATION_PRESETS[preset], req=task.requirements
         )
         task.hotels = ranked + [h for h in task.hotels if h not in ranked]
-        task.recommendations = intelligence.pick_three(ranked)
+        task.recommendations = intelligence.pick_three(ranked, task.requirements)
         best = task.recommendations.get("best_overall")
         task.explanation = intelligence.explain(best, ranked) if best else []
         await bus.emit(task.id, "decision", "Decision Agent", "ranking_completed",
@@ -635,6 +660,8 @@ class Orchestrator:
         hotel = next((h for h in task.hotels if h.id == hotel_id), None)
         if hotel is None:
             raise ValueError(f"unknown hotel {hotel_id!r}")
+        if task.state != WorkflowState.WAITING_FOR_APPROVAL or hotel.score is None:
+            raise ValueError("Choose an eligible stay before preparing checkout.")
         task.approved_hotel_id = hotel_id
         await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_received",
                        f"Approved {hotel.name}", status="completed",

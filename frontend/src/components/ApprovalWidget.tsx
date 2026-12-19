@@ -24,6 +24,15 @@ type CheckResult = { label: string; ok: boolean | null; detail: string }
 function constraints(hotel: Hotel, req: Requirements): CheckResult[] {
   const out: CheckResult[] = []
   const cur = hotel.currency
+  if (req.min_stars) {
+    out.push({ label: 'Hotel class', ok: (hotel.stars ?? 0) >= req.min_stars,
+      detail: hotel.stars ? hotel.stars + '-star property' : 'Class unavailable' })
+  }
+  if (req.near_airport) {
+    const distance = hotel.distance_km?.airport
+    out.push({ label: 'Near airport', ok: distance != null && distance <= 5,
+      detail: distance == null ? 'Distance unavailable' : distance + ' km from airport' })
+  }
 
   if (typeof req.budget_total === 'number' && hotel.effective_total != null) {
     const ok = hotel.effective_total <= req.budget_total
@@ -125,7 +134,7 @@ export function ApprovalWidget() {
   const hotel =
     hotels.find((h) => h.id === selectedHotelId) ?? recommendations.best_overall ?? hotels[0] ?? null
 
-  if (!visible || !hotel) return null
+  if (!visible || !hotel || hotel.score == null) return null
 
   const offer=checkout?.offers?.[hotel.id]
   const checks = constraints(hotel, requirements)
@@ -168,6 +177,19 @@ export function ApprovalWidget() {
     setStopped(true)
   }
 
+  if (minimized) {
+    return (
+      <div className="flex shrink-0 items-center justify-center gap-3 border-y border-line bg-surface px-4 py-2">
+        <span className="truncate text-sm font-semibold">{hotel.name}</span>
+        <span className="shrink-0 text-sm">{money(hotel.effective_total, cur)}</span>
+        <Button size="sm" variant="primary" className="shrink-0" onClick={() => setMinimized(false)}>
+          Review stay
+        </Button>
+        <button title="Hide review" onClick={() => setDismissed(true)}><X size={16} /></button>
+      </div>
+    )
+  }
+
   return (
     <AnimatePresence>
       <motion.div
@@ -193,14 +215,13 @@ export function ApprovalWidget() {
           </span>
           <div className="ml-auto flex items-center gap-0.5">
             <button
-              onClick={() => setMinimized(!minimized)}
+              onClick={() => setMinimized(true)}
               className="flex h-6 w-6 items-center justify-center rounded-md text-muted transition-colors hover:bg-accent/5 hover:text-text"
-              title={minimized ? 'Expand' : 'Minimise'}
+              title="Minimise"
             >
               <ChevronDown
                 size={12}
                 strokeWidth={2.2}
-                className={cx('transition-transform', minimized && 'rotate-180')}
               />
             </button>
             <button
@@ -233,7 +254,7 @@ export function ApprovalWidget() {
                         {hotel.provider}
                         {hotel.rating != null && (
                           <span className="tabnum">
-                            {' · '}★ {hotel.rating.toFixed(2)}
+                            {' · '}Guests {hotel.rating.toFixed(2)}/5
                             {hotel.review_count != null &&
                               ` (${hotel.review_count.toLocaleString('en-IN')})`}
                           </span>
@@ -339,17 +360,6 @@ export function ApprovalWidget() {
           )}
         </AnimatePresence>
 
-        {minimized && (
-          <button
-            onClick={() => setMinimized(false)}
-            className="flex w-full items-center justify-between px-4 py-3 text-left"
-          >
-            <span className="truncate text-[12px] text-text">{hotel.name}</span>
-            <span className="tabnum shrink-0 pl-3 text-[13px] font-medium text-accent">
-              {money(hotel.effective_total, cur)}
-            </span>
-          </button>
-        )}
       </motion.div>
     </AnimatePresence>
   )

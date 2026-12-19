@@ -153,6 +153,9 @@ class OlostepClient:
         )
 
         cache_file = self._cache_path(payload)
+        if self.use_cache and not cache_file.exists() and payload["formats"] == ["markdown", "html"]:
+            # Earlier desktop versions saved only the markdown for hotel searches.
+            cache_file = self._cache_path({**payload, "formats": ["markdown"]})
         if self.use_cache and cache_file.exists():
             call.cached = True
             call.ok = True

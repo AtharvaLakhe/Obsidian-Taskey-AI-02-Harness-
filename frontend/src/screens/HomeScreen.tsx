@@ -1,4 +1,6 @@
 import { PlaceInput } from '../components/PlaceInput'
+import { StayFilters } from '../components/HotelFilters'
+import type { HotelFilters } from '../types/contract'
 import { AutoBook, Book } from '../components/Wallet'
 import { useState, useRef, useEffect } from 'react'
 import {
@@ -30,8 +32,7 @@ import './home.css'
 
 const modes = { Hotels: BedDouble, Flights: Plane, Trains: TrainFront, Restaurants: Utensils }
 type Category = keyof typeof modes
-type Trip = {
-  budget_total?: number
+type Trip = HotelFilters & {
   category: Category
   origin: string
   destination: string
@@ -94,6 +95,8 @@ const pretty = (d: string) =>
     : 'Pick a date'
 const blank = (category: Category): Trip => ({
   category,
+  min_stars: null,
+  near_airport: false,
   origin: '',
   destination: '',
   day: dayAfter(7),
@@ -129,7 +132,7 @@ export function HomeScreen({
   library,
   onLibrary,
   onSubmit,
-}: Library & { onSubmit: (text: string, auto: boolean, budget?: number) => void }) {
+}: Library & { onSubmit: (text: string, auto: boolean, filters: HotelFilters) => void }) {
   const [auto, setAuto] = useState(true)
   const [trip, setTrip] = useState(() => blank('Hotels'))
   const [ask, setAsk] = useState(false)
@@ -363,7 +366,9 @@ export function HomeScreen({
               </div>
               {ask ? (
                 <>
-                  <Ask onSubmit={(t) => onSubmit(t, auto, trip.budget_total)} />
+                  <Ask onSubmit={(t) => onSubmit(t, auto, {
+                    budget_total: trip.budget_total, min_stars: trip.min_stars, near_airport: trip.near_airport,
+                  })} />
                   <small>
                     Describe a hotel stay using your local Ollama model and Olostep. For flights, trains and
                     restaurants, use the tabs above.
@@ -464,6 +469,7 @@ export function HomeScreen({
                 </form>
               )}
               <div className="auto-line">
+                {(hotel || ask) && <StayFilters value={trip} onChange={edit} />}
                 <label>
                   <input
                     type="checkbox"

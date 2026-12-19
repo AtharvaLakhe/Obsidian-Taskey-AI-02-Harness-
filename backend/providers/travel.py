@@ -22,6 +22,8 @@ class Search(BaseModel):
     category: Literal["Hotels", "Flights", "Trains", "Restaurants"]
     auto_book: bool = False
     budget_total: int | None = Field(default=None, gt=0, strict=True)
+    min_stars: int | None = Field(default=None, ge=1, le=5, strict=True)
+    near_airport: bool = False
     origin: str = ""
     destination: str = Field(min_length=1)
     day: date
@@ -44,7 +46,8 @@ class Search(BaseModel):
         return self
 
     def stay(self):
-        return Requirements(city=self.destination, check_in=self.day.isoformat(),
+        return Requirements(city=hotel_city(self.destination), check_in=self.day.isoformat(),
+                            min_stars=self.min_stars, near_airport=self.near_airport,
                             check_out=self.until.isoformat(), guests=self.people, budget_total=self.budget_total)
 
 
@@ -55,6 +58,8 @@ def slug(name):
 @lru_cache(maxsize=1)
 def airports():
     codes = airportsdata.load("IATA")
+    # Some releases of airportsdata spell the city "Naqpur".
+    codes["NAG"]["city"] = "Nagpur"
     cities = {}
     for key, info in codes.items():
         city = info["city"].casefold()
@@ -72,7 +77,7 @@ def places(q, flight):
     codes, _ = airports()
     popular = {"Delhi": "DEL", "Mumbai": "BOM", "Bengaluru": "BLR", "Goa": "GOI",
                "New Delhi": "DEL", "Chennai": "MAA", "Hyderabad": "HYD", "Kolkata": "CCU",
-               "Jaipur": "JAI", "Pune": "PNQ", "Dehradun": "DED", "Paris": "CDG",
+               "Nagpur": "NAG", "Jaipur": "JAI", "Pune": "PNQ", "Dehradun": "DED", "Paris": "CDG",
                "London": "LHR", "Dubai": "DXB", "Singapore": "SIN", "New York": "JFK"}
     if not flight:
         popular.update({"Positano": "", "Kyoto": "", "Manali": "", "Shimla": "", "Darjeeling": ""})
@@ -95,6 +100,13 @@ def airport(name):
         return None
     city = {"DEL": "new-delhi", "BLR": "bengaluru", "GOI": "goa"}.get(code, slug(codes[code]["city"]))
     return city, code
+
+
+def hotel_city(name: str) -> str:
+    name = name.strip()
+    if name.casefold() in {"nagpur", "naqpur", "nag", "ngp"}:
+        return "Nagpur"
+    return name
 
 
 def flight_link(route, day, people):

@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
+from bs4 import BeautifulSoup
+
 from schemas.models import Charge, DataMode, Hotel, Requirements
 
 PROVIDER = "Booking.com"
@@ -34,6 +36,9 @@ _RE = {
     "location_score": re.compile(r"Location\s+(\d+(?:\.\d+)?)"),
     "distance_mi": re.compile(r"([\d.]+)\s*miles?\s*from\s*centre", re.I),
     "distance_km": re.compile(r"([\d.]+)\s*km\s*from\s*centre", re.I),
+    "airport_distance": re.compile(
+        r"(\d+(?:\.\d+)?)\s*(km|miles?|m)\s+(?:from|to)\s+[^()\n]{0,70}\bairport\b", re.I),
+    "stars": re.compile(r"^\s*([1-5])[- ]stars?(?: hotel)?\s*$", re.M | re.I),
     "room_type": re.compile(r"^####\s+(.+?)\s*$", re.M),
     "stay": re.compile(r"(\d+)\s+nights?,\s*(\d+)\s+adults?", re.I),
     # "Original price Rs. 124,966. Current price Rs. 83,977."
@@ -55,8 +60,9 @@ _FLAGS = {
 
 def search_url(req: Requirements) -> str:
     """Build the real Booking.com search URL from extracted requirements."""
+    destination = (req.city or "") + (" Airport" if req.near_airport else "")
     parts = [
-        f"ss={quote(req.city or '')}",
+        f"ss={quote(destination)}",
         f"checkin={req.check_in}",
         f"checkout={req.check_out}",
         f"group_adults={req.guests or 2}",
@@ -99,6 +105,36 @@ def _num(text: str | None) -> float | None:
 def _first(pattern_key: str, block: str) -> str | None:
     m = _RE[pattern_key].search(block)
     return m.group(1) if m else None
+
+
+def attach_listing_details(hotels: list[Hotel], html: str) -> None:
+    """Match HTML metadata by property URL. Markdown often omits star icons."""
+    if not html:
+        return
+    by_url = {h.source_url: h for h in hotels}
+    doc = BeautifulSoup(html, "html.parser")
+    for card in doc.select('[data-testid="property-card"]'):
+        link = card.select_one('a[href*="/hotel/"]')
+        if not link:
+            continue
+        url = link["href"].split("?", 1)[0].split("#", 1)[0]
+        hotel = by_url.get(url)
+        if not hotel:
+            continue
+        stars = card.select_one('[data-testid="rating-stars"]')
+        if stars:
+            label = stars.find(attrs={"aria-label": True}) or stars
+            match = re.search(r"\b([1-5])[- ]stars?\b", label.get("aria-label", ""), re.I)
+            count = int(match[1]) if match else len(stars.select("svg"))
+            if 1 <= count <= 5:
+                hotel.stars = count
+        coords = card.select_one("[data-coords]") or card
+        try:
+            lat, lon = map(float, coords.get("data-coords", "").split(","))
+        except ValueError:
+            continue
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            hotel.lat, hotel.lon = lat, lon
 
 
 def parse_search_markdown(
@@ -169,6 +205,10 @@ def parse_search_markdown(
             distance_km["city_centre"] = round(float(mi) * 1.60934, 2)
         elif (km := _first("distance_km", block)) is not None:
             distance_km["city_centre"] = float(km)
+        if req.near_airport and (distance := _RE["airport_distance"].search(block)):
+            unit = distance[2].lower()
+            scale = 1.60934 if unit.startswith("mile") else 0.001 if unit == "m" else 1
+            distance_km["airport"] = round(float(distance[1]) * scale, 2)
 
         amenities: list[str] = []
         if (bed := _first("bed", block)):
@@ -183,6 +223,7 @@ def parse_search_markdown(
             Hotel(
                 id=hashlib.sha1(source_url.encode()).hexdigest()[:12],
                 name=name,
+                stars=int(stars) if (stars := _first("stars", block)) else None,
                 provider=PROVIDER,
                 source_url=source_url,
                 retrieved_at=retrieved_at,

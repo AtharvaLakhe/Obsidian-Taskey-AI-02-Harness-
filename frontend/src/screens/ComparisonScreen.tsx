@@ -38,26 +38,25 @@ function HeroCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: [0.3, 0, 0, 1] }}
       className={cx(
-        'group relative flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-300',
+        'hotel-card group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border text-left transition-all duration-300',
         picked
-          ? 'border-accent/45 bg-accent/[0.06] shadow-lift'
-          : 'border-line bg-surface/60 hover:border-line-strong',
+          ? 'border-accent bg-surface ring-1 ring-accent shadow-lift'
+          : 'border-line bg-surface hover:border-accent',
       )}
     >
-      <div className="relative h-32 w-full shrink-0 overflow-hidden bg-elevated">
+      <div className="relative h-40 w-full shrink-0 overflow-hidden bg-bg">
         {hotel.image_url ? (
           <img
             src={hotel.image_url}
             alt=""
             loading="lazy"
-            className="h-full w-full object-cover opacity-85 transition-transform duration-700 group-hover:scale-105"
+            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full items-center justify-center">
             <BedDouble size={20} strokeWidth={1.4} className="text-muted" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/20 to-transparent" />
         <div className="absolute left-3 top-3">
           <Pill tone={picked ? 'accent' : 'neutral'} className="!bg-white/95 backdrop-blur-sm">
             {badge}
@@ -65,10 +64,10 @@ function HeroCard({
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-2.5 p-4">
+      <div className="flex w-full flex-1 flex-col gap-2.5 p-5">
         <div>
-          <div className="truncate text-[14px] font-medium tracking-tight text-text">{hotel.name}</div>
-          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted">
+          <div className="text-lg leading-snug font-semibold tracking-tight text-text">{hotel.name}</div>
+          <div className="mt-1 flex items-center gap-2 text-[13px] text-muted">
             <span>{hotel.provider}</span>
             {hotel.room_type && (
               <>
@@ -80,15 +79,18 @@ function HeroCard({
         </div>
 
         <Rating hotel={hotel} />
+        {hotel.distance_km?.airport != null && (
+          <span className="text-sm font-medium text-accent">{hotel.distance_km.airport} km from airport</span>
+        )}
 
         <div className="mt-auto pt-2">
-          <div className="tabnum text-[20px] font-medium tracking-[-0.02em] text-text">
+          <div className="tabnum text-2xl font-semibold tracking-tight text-text">
             {money(confirmedTotal(hotel), hotel.currency)}
           </div>
-          <div className="text-[10px] text-muted">confirmed by the listing</div>
+          <div className="text-[13px] text-muted">Stay total for all guests</div>
           {estimated > 0 && (
-            <div className="mt-1 text-[10px] text-warning/80">
-              + {money(estimated, hotel.currency)} estimated
+            <div className="mt-1 text-[13px] text-warning">
+              {money(hotel.effective_total, hotel.currency)} with estimated travel
             </div>
           )}
         </div>
@@ -120,7 +122,9 @@ function Row({ hotel, picked, onSelect }: { hotel: Hotel; picked: boolean; onSel
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-muted">
             <span>{hotel.provider}</span>
-            {hotel.rating != null && <span className="tabnum">★ {hotel.rating.toFixed(2)}</span>}
+            {hotel.stars && <span>{hotel.stars}-star hotel</span>}
+            {hotel.rating != null && <span className="tabnum">Guests {hotel.rating.toFixed(2)}/5</span>}
+            {hotel.distance_km?.airport != null && <span>{hotel.distance_km.airport} km from airport</span>}
             {hotel.daily_travel_minutes != null && (
               <span className="tabnum">{hotel.daily_travel_minutes.toFixed(0)} min/day travel</span>
             )}
@@ -211,7 +215,8 @@ function CompareTable({ hotels, pickedId }: { hotels: Hotel[]; pickedId: string 
       },
     },
     { label: 'Effective total', get: (h) => money(h.effective_total, h.currency) },
-    { label: 'Rating', get: (h) => (h.rating != null ? h.rating.toFixed(2) : '—') },
+    { label: 'Hotel class', get: (h) => h.stars ? h.stars + ' stars' : 'Unlisted' },
+    { label: 'Guest score', get: (h) => (h.rating != null ? h.rating.toFixed(2) + '/5' : '—') },
     {
       label: 'Daily travel',
       get: (h) => (h.daily_travel_minutes != null ? `${h.daily_travel_minutes.toFixed(0)} min` : '—'),
@@ -277,7 +282,7 @@ export function ComparisonScreen() {
   const taskId = useTaskey((s) => s.taskId)
   const allHotels = useTaskey((s) => s.hotels)
   const hotels = allHotels.filter((h) => h.score != null)
-  const budget = useTaskey((s) => s.requirements.budget_total)
+  const { budget_total: budget, city, min_stars, near_airport } = useTaskey((s) => s.requirements)
   const recommendations = useTaskey((s) => s.recommendations)
   const explanation = useTaskey((s) => s.explanation)
   const optimization = useTaskey((s) => s.optimization)
@@ -290,24 +295,27 @@ export function ComparisonScreen() {
   const stats = useTaskey((s) => s.stats)
   const [reranking, setReranking] = useState(false)
   const excluded = allHotels.filter((h) => h.score == null)
+  const rejected = useTaskey((s) => s.rejected)
 
   const pick = recommendations.best_overall ?? hotels[0] ?? null
   const pickedId = selectedHotelId ?? pick?.id ?? null
 
   const topThree: { badge: string; hotel: Hotel }[] = (
     [
-      { badge: 'Best overall', hotel: recommendations.best_overall },
-      { badge: 'Best value', hotel: recommendations.best_value },
-      { badge: 'Best location', hotel: recommendations.best_location },
+      { badge: 'Top pick', hotel: recommendations.best_overall },
+      { badge: 'Value alternative', hotel: recommendations.best_value },
+      { badge: recommendations.best_location?.distance_km?.[near_airport ? 'airport' : 'city_centre'] != null
+          ? 'Location alternative' : 'Another match', hotel: recommendations.best_location },
     ] satisfies { badge: string; hotel: Hotel | null | undefined }[]
   ).flatMap((e) => (e.hotel ? [{ badge: e.badge, hotel: e.hotel }] : []))
+    .filter(({ hotel }, index, all) => all.findIndex((entry) => entry.hotel.id === hotel.id) === index)
 
   const choose = async (o: typeof optimization) => {
     if (!taskId || o === optimization) return
-    setOptimization(o)
     setReranking(true)
     try {
       const res = await api.preference(taskId, o)
+      setOptimization(o)
       applyRerank(res)
     } catch {
       /* keep the previous ranking rather than inventing one */
@@ -344,13 +352,14 @@ export function ComparisonScreen() {
   }
 
   return (
-    <div className="scroll-quiet relative z-10 mx-auto w-full max-w-[1120px] flex-1 overflow-y-auto px-6 pb-36">
+    <div className="hotel-results scroll-quiet relative z-10 mx-auto w-full max-w-[1120px] flex-1 overflow-y-auto px-6 pb-36">
       <HotelAutomation />
       <div className="flex flex-wrap items-end justify-between gap-5 pt-8 pb-7">
         <div>
-          <SectionLabel>Verified options</SectionLabel>
+          <SectionLabel>{[city, min_stars && (min_stars === 5 ? '5 stars' : min_stars + '+ stars'),
+            near_airport && 'Within 5 km of airport'].filter(Boolean).join(' · ') || 'Hotel search'}</SectionLabel>
           <h2 className="mt-3 text-[30px] font-light leading-tight tracking-[-0.025em] text-text">
-            {hotels.length === 1 ? '1 property meets' : hotels.length + ' properties meet'} your requirements
+            {hotels.length === 1 ? '1 stay matches' : (hotels.length || 'No') + ' stays match'} your search
           </h2>
           <p className="mt-2 text-[12.5px] text-muted">
             {budget != null
@@ -360,14 +369,14 @@ export function ComparisonScreen() {
               : 'Select a stay to review its price and compare alternatives.'}
           </p>
         </div>
-        <Button variant="outline" size="sm" icon={MapIcon} onClick={() => setMapOpen(true)}>
+        {hotels.some((h) => h.lat != null && h.lon != null) && <Button variant="outline" size="sm" icon={MapIcon} onClick={() => setMapOpen(true)}>
           Map view
-        </Button>
+        </Button>}
       </div>
 
-      <Panel className="mb-6 px-4 py-3">
+      {hotels.length > 1 && <Panel className="mb-6 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 pr-1 text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+          <span className="inline-flex items-center gap-1.5 pr-1 text-sm font-semibold text-text">
             <Sliders size={11} strokeWidth={2} />
             Optimise for
           </span>
@@ -377,9 +386,9 @@ export function ComparisonScreen() {
               disabled={reranking || !taskId}
               onClick={() => void choose(o.id)}
               className={cx(
-                'rounded-full border px-3 py-1.5 text-[11.5px] transition-all disabled:opacity-50',
+                'rounded-full border px-3 py-1.5 text-[13px] font-medium transition-all disabled:opacity-50',
                 optimization === o.id
-                  ? 'border-accent/45 bg-accent/10 text-accent'
+                  ? 'border-accent bg-accent text-white'
                   : 'border-line text-muted hover:border-line-strong hover:text-text',
               )}
             >
@@ -388,11 +397,11 @@ export function ComparisonScreen() {
           ))}
           {reranking && <span className="ml-1 text-[10.5px] text-accent/70">Re-ranking…</span>}
         </div>
-      </Panel>
+      </Panel>}
 
       {/* top three */}
       {topThree.length > 0 && (
-        <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="hotel-picks mb-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {topThree.map(({ badge, hotel }) => (
             <HeroCard
               key={`${badge}-${hotel.id}`}
@@ -410,7 +419,7 @@ export function ComparisonScreen() {
         <Panel className="mb-6 px-5 py-5">
           <div className="mb-3.5 flex items-center gap-2">
             <Lightbulb size={13} strokeWidth={1.9} className="text-accent2" />
-            <SectionLabel>Why Taskey chose this</SectionLabel>
+            <SectionLabel>{pick ? 'Why this stay' : 'Why no stays matched'}</SectionLabel>
           </div>
           <ul className="space-y-2.5">
             {explanation.map((line, i) => (
@@ -444,7 +453,7 @@ export function ComparisonScreen() {
       )}
 
       {/* all candidates */}
-      <Panel className="px-5 py-5">
+      {hotels.length > 0 && <Panel className="px-5 py-5">
         <div className="mb-3.5 flex items-baseline justify-between">
           <SectionLabel>Eligible stays</SectionLabel>
           <span className="tabnum text-[10px] text-muted">{hotels.length} listed</span>
@@ -454,7 +463,7 @@ export function ComparisonScreen() {
             <Row key={h.id} hotel={h} picked={h.id === pickedId} onSelect={() => selectHotel(h.id)} />
           ))}
         </div>
-      </Panel>
+      </Panel>}
 
       {excluded.length > 0 && (
         <Panel className="mt-5 px-5 py-5">
@@ -462,9 +471,8 @@ export function ComparisonScreen() {
             <SectionLabel>Considered and excluded</SectionLabel>
             <span className="tabnum text-[10px] text-muted">{excluded.length}</span>
           </div>
-          <p className="mb-3.5 text-[10.5px] leading-relaxed text-muted">
-            These were found and then ruled out. They are shown so the shortlist is not the only thing you can
-            see.
+          <p className="mb-3.5 text-[13px] leading-relaxed text-muted">
+            These stays did not meet your requirements or lacked the details needed to confirm a match.
           </p>
           <ul className="grid gap-1.5 sm:grid-cols-2">
             {excluded.slice(0, 12).map((h) => (
@@ -473,11 +481,11 @@ export function ComparisonScreen() {
                 className="flex items-center gap-3 rounded-lg border border-line bg-bg/25 px-3 py-2"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[11.5px] text-muted/85">{h.name}</span>
-                  <span className="block truncate text-[10px] text-muted">
+                  <span className="block truncate text-[13px] font-medium text-text">{h.name}</span>
+                  <span className="block text-xs text-muted">
                     {budget != null && h.effective_total != null && h.effective_total > budget
                       ? money(Math.ceil(h.effective_total) - budget, 'INR') + ' over budget'
-                      : h.provider}
+                      : rejected.find((item) => item.hotel_id === h.id)?.reason ?? h.provider}
                   </span>
                 </span>
                 <span className="tabnum shrink-0 text-[11px] text-muted">

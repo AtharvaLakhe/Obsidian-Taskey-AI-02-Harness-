@@ -16,6 +16,7 @@ import {
   type Optimization,
   type Recommendations,
   type Requirements,
+  type Exclusion,
   type Stats,
   type TaskSnapshot,
   type WorkflowState,
@@ -76,8 +77,8 @@ interface TaskeyState {
   olostep: OlostepTelemetry
   llm: LlmTelemetry
   checkout: Checkout | null
-  rejected: Hotel[]
-  nearMisses: Hotel[]
+  rejected: Exclusion[]
+  nearMisses: string[]
   events: AppEvent[]
   /** Per-agent event log, for the expandable execution history. */
   agentLog: Record<string, AppEvent[]>
@@ -138,8 +139,8 @@ const initial = {
   olostep: seedOlostep(),
   llm: { llm_calls: 0, tokens_in: 0, tokens_out: 0 } as LlmTelemetry,
   checkout: null as Checkout | null,
-  rejected: [] as Hotel[],
-  nearMisses: [] as Hotel[],
+  rejected: [] as Exclusion[],
+  nearMisses: [] as string[],
   events: [] as AppEvent[],
   agentLog: {} as Record<string, AppEvent[]>,
   screen: 'home' as Screen,
@@ -232,7 +233,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
         taskId: s.task_id,
         state: s.state ?? prev.state,
         dataMode: s.data_mode ?? prev.dataMode,
-        requirements: { ...prev.requirements, ...(s.requirements ?? {}) },
+        requirements: { ...prev.requirements, ...s.requirements },
         missing: s.missing ?? [],
         agents: AGENT_ROSTER.map((r) => {
           const incoming = byId.get(r.id)
@@ -240,7 +241,7 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
           return {
             ...(existing ?? { id: r.id, name: r.name, status: 'pending' as AgentStatus }),
             responsibility: r.responsibility,
-            ...(incoming ?? {}),
+            ...incoming,
             name: incoming?.name ?? r.name,
           }
         }),
@@ -367,10 +368,10 @@ export const useTaskey = create<TaskeyState>((set, get) => ({
       }
       if (typeof data.data_mode === 'string') next.dataMode = data.data_mode as DataMode
       if (data.checkout && typeof data.checkout === 'object') {
-        next.checkout = { ...(prev.checkout ?? {}), ...(data.checkout as Checkout) }
+        next.checkout = { ...prev.checkout, ...(data.checkout as Checkout) }
       }
-      if (Array.isArray(data.rejected)) next.rejected = data.rejected as Hotel[]
-      if (Array.isArray(data.near_misses)) next.nearMisses = data.near_misses as Hotel[]
+      if (Array.isArray(data.rejected)) next.rejected = data.rejected as Exclusion[]
+      if (Array.isArray(data.near_misses)) next.nearMisses = data.near_misses as string[]
 
       // Derived counters when the backend does not restate the whole stats block
       if (e.event_type === 'provider_search_completed' && !data.stats) {

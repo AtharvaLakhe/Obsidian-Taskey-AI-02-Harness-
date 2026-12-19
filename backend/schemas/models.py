@@ -54,16 +54,18 @@ class Requirements(BaseModel):
     country: str | None = None
     check_in: str | None = None
     check_out: str | None = None
-    nights: int | None = None
-    guests: int | None = None
-    rooms: int = 1
-    budget_total: float | None = None
+    nights: int | None = Field(default=None, ge=1)
+    guests: int | None = Field(default=None, ge=1)
+    rooms: int = Field(default=1, ge=1)
+    budget_total: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     currency: str = "INR"
     attractions: list[str] = Field(default_factory=list)
     # Hard constraints: only set when the user says must / only / required.
     breakfast_required: bool = False
     free_cancellation_required: bool = False
-    min_rating: float | None = None
+    min_rating: float | None = Field(default=None, ge=0, le=5)
+    min_stars: int | None = Field(default=None, ge=1, le=5)
+    near_airport: bool = False
     # Soft preferences: "prefer", "would like", "ideally". These bias the ranking,
     # they never eliminate a candidate. Conflating the two eliminates everything.
     breakfast_preferred: bool = False
@@ -101,6 +103,7 @@ class Hotel(BaseModel):
     data_mode: DataMode = DataMode.LIVE
 
     rating: float | None = None
+    stars: int | None = Field(default=None, ge=1, le=5)
     review_count: int | None = None
     room_type: str | None = None
     image_url: str | None = None

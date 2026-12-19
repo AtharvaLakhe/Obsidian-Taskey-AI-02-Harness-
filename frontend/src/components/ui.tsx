@@ -44,7 +44,7 @@ export function Panel({
   return (
     <As
       className={cx(
-        'rounded-2xl border border-line bg-surface/70 backdrop-blur-[2px] shadow-lift',
+        'rounded-2xl border border-line bg-surface shadow-lift',
         className,
       )}
     >
@@ -55,7 +55,7 @@ export function Panel({
 
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cx('text-[10px] font-medium uppercase tracking-[0.22em] text-muted', className)}>
+    <div className={cx('text-sm font-semibold tracking-tight text-text', className)}>
       {children}
     </div>
   )
@@ -84,7 +84,7 @@ export function Pill({
     <span
       title={title}
       className={cx(
-        'inline-flex items-center gap-1 rounded-full border px-2 py-[2px] text-[10px] font-medium uppercase tracking-[0.1em] whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
         tones[tone],
         className,
       )}

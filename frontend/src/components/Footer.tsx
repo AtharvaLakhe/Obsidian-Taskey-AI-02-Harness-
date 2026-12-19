@@ -53,7 +53,7 @@ export function Footer() {
       </div>
 
       <div className="flex items-center gap-4">
-        <RuntimeChip className="md:hidden" />
+        <RuntimeChip className="hidden sm:inline-flex md:hidden" />
         {olostep.configured && (
           <span className="tabnum hidden text-[11px] text-muted lg:inline">
             Olostep · {olostep.credits_used.toLocaleString('en-IN')} credits used

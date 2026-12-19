@@ -33,8 +33,8 @@ export function PriceChangeCard() {
     setError(null)
     try {
       await api.confirmPrice(taskId)
-    } catch {
-      setError('The backend would not accept the confirmation. Nothing was booked.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not confirm the new price. Nothing was booked.')
     } finally {
       setBusy(false)
     }

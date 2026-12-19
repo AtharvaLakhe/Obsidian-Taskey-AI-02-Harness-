@@ -42,13 +42,14 @@ export function unconfirmedTotal(h: Hotel) {
 }
 
 export function Rating({ hotel }: { hotel: Hotel }) {
-  if (hotel.rating == null) return <span className="text-[11px] text-muted">No rating published</span>
   return (
-    <span className="tabnum inline-flex items-center gap-1.5 text-[12px] text-text/90">
-      <Star size={11} strokeWidth={2} className="text-warning" />
-      {hotel.rating.toFixed(2)}
+    <span className="tabnum inline-flex flex-wrap items-center gap-2 text-[13px] font-medium text-text">
+      {hotel.stars && <span className="inline-flex gap-0.5 text-warning" aria-label={hotel.stars + '-star hotel'}>
+        {Array.from({length: hotel.stars}, (_, i) => <Star key={i} size={14} fill="currentColor" />)}
+      </span>}
+      {hotel.rating == null ? 'No guest score' : 'Guests ' + hotel.rating.toFixed(2) + '/5'}
       {hotel.review_count != null && (
-        <span className="text-[10.5px] text-muted">
+        <span className="text-xs text-muted">
           ({hotel.review_count.toLocaleString('en-IN')})
         </span>
       )}
@@ -59,7 +60,7 @@ export function Rating({ hotel }: { hotel: Hotel }) {
 /** Provenance line — required on every hotel we render. */
 export function Provenance({ hotel, className }: { hotel: Hotel; className?: string }) {
   return (
-    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted', className)}>
+    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted', className)}>
       <span className="inline-flex items-center gap-1">
         <Clock size={9.5} strokeWidth={2} />
         Retrieved {stamp(hotel.retrieved_at)}

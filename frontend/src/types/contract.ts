@@ -56,18 +56,28 @@ export interface Health {
   providers: ProviderStatus[]
 }
 
-export interface Requirements {
+export type HotelFilters = {
+  min_stars?: number | null
+  near_airport?: boolean
+  budget_total?: number | null
+}
+
+export type Exclusion = { hotel_id: string; name: string; reason: string }
+
+export interface Requirements extends HotelFilters {
   city?: string | null
   check_in?: string | null
   check_out?: string | null
   nights?: number | null
   guests?: number | null
   rooms?: number | null
-  budget_total?: number | null
   currency?: string | null
   attractions?: string[] | null
   breakfast_required?: boolean | null
   free_cancellation_required?: boolean | null
+  breakfast_preferred?: boolean
+  free_cancellation_preferred?: boolean
+  near_transport?: boolean
   min_rating?: number | null
   [key: string]: unknown
 }
@@ -110,6 +120,7 @@ export interface Hotel {
   retrieved_at: string
   data_mode: DataMode
   rating?: number | null
+  stars?: number | null
   review_count?: number | null
   room_type?: string | null
   image_url?: string | null
@@ -226,8 +237,8 @@ export interface TaskSnapshot {
   olostep: OlostepTelemetry
   llm: LlmTelemetry
   checkout?: Checkout | null
-  rejected?: Hotel[]
-  near_misses?: Hotel[]
+  rejected?: Exclusion[]
+  near_misses?: string[]
 }
 
 export type EventType =

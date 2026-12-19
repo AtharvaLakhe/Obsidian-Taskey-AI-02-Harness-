@@ -18,6 +18,7 @@ JOURNEYS_PER_DAY = 2               # out and back
 TRANSPORT_MINUTES_PER_KM = 3.2     # urban average including waiting
 
 EARTH_RADIUS_KM = 6371.0
+AIRPORT_RADIUS_KM = 5
 
 DEFAULT_WEIGHTS = {
     "cost": 0.30,
@@ -68,20 +69,21 @@ def compute_finances(hotel: Hotel, req: Requirements) -> Hotel:
     hotel.booking_total = round(hotel.base_price + confirmed, 2)
 
     nights = req.nights or 1
-    centre_km = hotel.distance_km.get("city_centre")
-    attraction_kms = [v for k, v in hotel.distance_km.items() if k != "city_centre"]
-    mean_km = (sum(attraction_kms) / len(attraction_kms)) if attraction_kms else centre_km
-
-    if mean_km is not None:
-        transport = mean_km * TRANSPORT_COST_PER_KM_INR * JOURNEYS_PER_DAY * nights
-        hotel.transport_estimate = round(transport, 2)
-        hotel.daily_travel_minutes = round(mean_km * TRANSPORT_MINUTES_PER_KM * JOURNEYS_PER_DAY, 1)
+    # Airport transfers happen on arrival and departure, not twice each night.
+    airport_km = hotel.distance_km.get("airport")
+    places = [v for k, v in hotel.distance_km.items() if k not in {"city_centre", "airport"}]
+    daily = sum(places) / len(places) if places else (
+        None if req.near_airport else hotel.distance_km.get("city_centre"))
+    if airport_km is not None or daily is not None:
+        total_km = (daily or 0) * JOURNEYS_PER_DAY * nights + 2 * (airport_km or 0)
+        hotel.transport_estimate = round(total_km * TRANSPORT_COST_PER_KM_INR, 2)
+        hotel.daily_travel_minutes = round(total_km * TRANSPORT_MINUTES_PER_KM / nights, 1)
         hotel.charges.append(
             Charge(
                 label="Estimated local transport",
                 amount=hotel.transport_estimate,
                 confidence="estimated",
-                source=f"{mean_km:.1f}km x {JOURNEYS_PER_DAY} journeys x {nights} nights, straight-line",
+                source=f"{total_km:.1f} km total, straight-line estimate",
             )
         )
     else:
@@ -130,9 +132,23 @@ def apply_hard_constraints(hotels: Iterable[Hotel], req: Requirements) -> tuple[
     eligible: list[Hotel] = []
     rejected: list[tuple[Hotel, str]] = []
     for h in hotels:
+        h.score = None
+        h.score_breakdown = {}
         if h.effective_total is None:
             rejected.append((h, "no usable price"))
             continue
+        if "price_requires_member_sign_in" in h.missing_financials:
+            rejected.append((h, "sign-in required for this rate"))
+            continue
+        if req.min_stars and (h.stars or 0) < req.min_stars:
+            rejected.append((h, f"{h.stars}-star property" if h.stars else "hotel class not listed"))
+            continue
+        if req.near_airport:
+            distance = h.distance_km.get("airport")
+            if distance is None or distance > AIRPORT_RADIUS_KM:
+                rejected.append((h, "airport distance unavailable" if distance is None
+                                 else f"{distance:g} km from the airport"))
+                continue
         if req.min_rating and (h.rating or 0) < req.min_rating:
             rejected.append((h, f"rating {h.rating} below minimum {req.min_rating}"))
             continue
@@ -179,13 +195,18 @@ def rank(
     if not hotels:
         return []
     w = weights or DEFAULT_WEIGHTS
+    quality_first = req and req.budget_total and w == DEFAULT_WEIGHTS
+    if quality_first:
+        # Once the cap is enforced, favor quality over the cheapest surviving rate.
+        w = {**w, "cost": 0.10, "rating": 0.45}
 
     cost = _normalize([h.effective_total for h in hotels], invert=True)
     rating = _normalize([h.rating for h in hotels])
     # Review volume lends confidence to a rating; log-scaled so 20k reviews does not
     # dwarf 2k outright.
     confidence = _normalize([math.log10(h.review_count) if h.review_count else None for h in hotels])
-    location = _normalize([h.distance_km.get("city_centre") for h in hotels], invert=True)
+    target = "airport" if req and req.near_airport else "city_centre"
+    location = _normalize([h.distance_km.get(target) for h in hotels], invert=True)
     # Amenity score folds in whichever soft preferences the user expressed.
     def amenity_points(h: Hotel) -> float:
         pts = float(len(h.amenities))
@@ -204,7 +225,9 @@ def rank(
     provider = [PROVIDER_RELIABILITY.get(h.provider, 0.5) for h in hotels]
 
     for i, h in enumerate(hotels):
-        rating_component = 0.7 * rating[i] + 0.3 * confidence[i]
+        rating_component = 0.8 * rating[i] + 0.2 * confidence[i]
+        if quality_first:
+            rating_component = 0.8 * rating_component + 0.2 * (h.stars or 0) / 5
         breakdown = {
             "cost": round(cost[i], 3),
             "rating": round(rating_component, 3),
@@ -219,24 +242,24 @@ def rank(
     return sorted(hotels, key=lambda h: h.score or 0, reverse=True)
 
 
-def pick_three(hotels: list[Hotel]) -> dict[str, Hotel | None]:
-    """Best Overall / Best Value / Best Location, per spec section 6."""
-    if not hotels:
-        return {"best_overall": None, "best_value": None, "best_location": None}
-    ranked = rank(list(hotels))
-    by_value = sorted(
-        [h for h in hotels if h.effective_total],
-        key=lambda h: (h.effective_total or 0) / max(h.rating or 0.1, 0.1),
-    )
-    by_location = sorted(
-        [h for h in hotels if h.distance_km.get("city_centre") is not None],
-        key=lambda h: h.distance_km["city_centre"],
-    )
-    return {
-        "best_overall": ranked[0],
-        "best_value": by_value[0] if by_value else None,
-        "best_location": by_location[0] if by_location else None,
-    }
+def pick_three(hotels: list[Hotel], req: Requirements | None = None) -> dict[str, Hotel | None]:
+    """Consume the selected ranking without recomputing it or repeating a property."""
+    remaining = []
+    seen_ids, seen_names = set(), set()
+    for h in hotels:
+        name = " ".join(h.name.casefold().split())
+        if h.id not in seen_ids and name not in seen_names:
+            remaining.append(h)
+            seen_ids.add(h.id)
+            seen_names.add(name)
+    overall = remaining.pop(0) if remaining else None
+    value = min(remaining, key=lambda h: (h.effective_total or float("inf")) / (h.rating or 0.1),
+                default=None)
+    if value:
+        remaining.remove(value)
+    target = "airport" if req and req.near_airport else "city_centre"
+    location = min(remaining, key=lambda h: h.distance_km.get(target, float("inf")), default=None)
+    return {"best_overall": overall, "best_value": value, "best_location": location}
 
 
 def explain(pick: Hotel, alternatives: list[Hotel]) -> list[str]:

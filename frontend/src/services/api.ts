@@ -2,6 +2,7 @@ import type {
   DataMode,
   Health,
   Hotel,
+  HotelFilters,
   Optimization,
   Recommendations,
   Requirements,
@@ -23,7 +24,7 @@ export class ApiError extends Error {
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
   })
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({}))
@@ -39,10 +40,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: (signal?: AbortSignal) => request<Health>('/health', { signal, cache: 'no-store' }),
 
-  createTask: (text: string, auto_book: boolean, budget_total?: number) =>
+  createTask: (text: string, auto_book: boolean, filters: HotelFilters) =>
     request<{ task_id: string; state: WorkflowState }>('/task', {
       method: 'POST',
-      body: JSON.stringify({ request: text, auto_book, budget_total }),
+      body: JSON.stringify({ request: text, auto_book, ...filters }),
     }),
 
   task: (id: string) => request<TaskSnapshot>(`/task/${id}`),

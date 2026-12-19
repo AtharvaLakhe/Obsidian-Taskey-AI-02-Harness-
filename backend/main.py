@@ -31,7 +31,7 @@ from services import updates, credentials, wallet  # noqa: E402
 
 from automation.browser import CheckoutPreparer  # noqa: E402
 from harness.runtime import runtime  # noqa: E402
-from schemas.models import WorkflowState  # noqa: E402
+from schemas.models import Requirements, WorkflowState  # noqa: E402
 from services.events import bus  # noqa: E402
 from services.olostep import OlostepClient  # noqa: E402
 from services.summary import render_summary  # noqa: E402
@@ -103,6 +103,8 @@ api = APIRouter(prefix="/api")
 
 
 class TaskRequest(BaseModel):
+    min_stars: int | None = Field(default=None, ge=1, le=5, strict=True)
+    near_airport: bool = False
     budget_total: int | None = Field(default=None, gt=0, strict=True)
     auto_book: bool = False
     request: str
@@ -183,6 +185,8 @@ async def create_task(body: TaskRequest) -> dict[str, Any]:
     task = await orchestrator.create_task(body.request.strip())
     task.auto_book = body.auto_book
     task.budget_limit = body.budget_total
+    task.requirements.min_stars = body.min_stars
+    task.requirements.near_airport = body.near_airport
     start_job(orchestrator.run_understanding(task))
     return {"task_id": task.id, "state": "UNDERSTANDING"}
 
@@ -193,9 +197,11 @@ async def get_task(task_id: str) -> dict[str, Any]:
 
 
 @api.post("/task/{task_id}/clarify")
-async def clarify(task_id: str, body: dict[str, Any]) -> dict[str, Any]:
+async def clarify(task_id: str, body: Requirements) -> dict[str, Any]:
     task = _task_or_404(task_id)
-    start_job(orchestrator.apply_clarification(task, body))
+    if task.state != WorkflowState.NEEDS_INFORMATION:
+        raise HTTPException(409, "This search is no longer waiting for details.")
+    start_job(orchestrator.apply_clarification(task, body.model_dump(exclude_unset=True)))
     return {"task_id": task.id, "state": task.state.value}
 
 
@@ -309,6 +315,10 @@ async def confirm_price(task_id: str) -> dict[str, Any]:
     hotel = next((h for h in task.hotels if h.id == task.approved_hotel_id), None)
     if co.get("needs_manual_takeover") or not co.get("boundary_reached"):
         raise HTTPException(409, "provider page was not read; open it to continue manually")
+    limit = task.requirements.budget_total
+    if limit and (not hotel or not co.get("quoted_price") or
+                  co["quoted_price"] + (hotel.effective_total - hotel.base_price) > limit):
+        raise HTTPException(409, "Cannot confirm this price within the trip budget.")
     co["price_confirmed_by_user"] = True
     await bus.emit(task.id, "orchestrator", "Taskey Orchestrator", "approval_received",
                    f"Price {co.get('currency', '')} {co.get('quoted_price') or 0:,.0f} "

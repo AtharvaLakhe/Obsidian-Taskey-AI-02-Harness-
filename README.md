@@ -2,9 +2,13 @@
 
 [Download Taskey for Windows](https://taskey-travel.vercel.app) · [Artwork](docs/ARTWORK.md)
 
-Taskey 1.1.3 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
+Taskey 1.1.4 runs the React client and FastAPI server together on Windows x64. It uses Microsoft Edge in app mode. Searches and saved lists live on your PC. Windows may warn about the installer because it has no Authenticode certificate.
 
 ## Search and booking
+
+Hotel searches show up to three distinct recommendations. With a maximum total, Balanced favors guest reviews and hotel class among eligible stays. Cheapest still emphasizes price. Hotel class is the minimum published star classification, separate from the guest score out of five. A missing classification cannot satisfy a star filter.
+
+The airport option requires a reported or calculated distance of at most 5 km. Taskey uses provider coordinates when available and can look up up to six missing hotel locations through Nominatim per live search. Calculated distances are straight-line estimates. Unlocated stays without an airport distance are excluded. Airport travel estimates cover one arrival and one departure.
 
 Connect Olostep on first launch. Windows encrypts the saved key for the current user. Use Settings to replace or forget it. The source server can read a private .env file and keeps keys entered through the UI in memory. No shared key ships in the installer.
 

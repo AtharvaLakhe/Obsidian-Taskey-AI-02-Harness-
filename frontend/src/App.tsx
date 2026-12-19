@@ -18,6 +18,7 @@ import { useHealth } from './hooks/useTaskeyHooks'
 import { useTaskey } from './stores/useTaskey'
 import { api } from './services/api'
 import { socket } from './services/socket'
+import type { HotelFilters } from './types/contract'
 
 const TASK_KEY = 'taskey.task_id'
 
@@ -106,11 +107,11 @@ export default function App() {
   }, [setTrayOpen, trayOpen])
 
   const submit = useCallback(
-    async (text: string, auto: boolean, budget?: number) => {
+    async (text: string, auto: boolean, filters: HotelFilters) => {
       setSubmitting(true)
       setError(null)
       try {
-        const res = await api.createTask(text, auto, budget)
+        const res = await api.createTask(text, auto, filters)
         startTask(res.task_id, res.state, text)
       } catch {
         setError(
@@ -161,11 +162,11 @@ export default function App() {
           </AnimatePresence>
         </main>
 
+        <ApprovalWidget />
         {screen !== 'home' && <Footer />}
       </div>
 
       <AgentTray />
-      <ApprovalWidget />
       <AgentGraph />
       <HotelMap />
     </>

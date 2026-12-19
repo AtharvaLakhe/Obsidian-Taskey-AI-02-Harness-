@@ -43,7 +43,7 @@ export function HotelMap() {
   const selectHotel = useTaskey((s) => s.selectHotel)
   const requirements = useTaskey((s) => s.requirements)
 
-  const located = useMemo(() => hotels.filter(hasCoords), [hotels])
+  const located = useMemo(() => hotels.filter((h) => h.score != null).filter(hasCoords), [hotels])
   const pickId = selectedHotelId ?? recommendations.best_overall?.id ?? located[0]?.id ?? null
   const pick = located.find((h) => h.id === pickId) ?? located[0] ?? null
 
