@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Get Taskey for Windows. State a goal and Taskey uses your desktop to reach it, on a local model. Travel search with Olostep included."
+      content="Get Taskey for Windows. Run short Windows commands, research the web with Olostep and control your desktop with Groq or Gemini."
     />
     <title>Taskey for Windows · Download</title>
     <link rel="icon" href="/favicon.svg" />
@@ -22,10 +22,10 @@
       <section class="hero">
         <h1>What should Taskey <em>do?</em></h1>
         <p>
-          State a goal. Taskey uses your keyboard and mouse to reach it, and asks before it sends,
-          deletes or pays. It runs on a local model on your PC.
+          Give Taskey a goal in a few words. Research a topic, save a note or let Groq or Gemini guide your
+          mouse and keyboard. Follow each step as it happens.
         </p>
-        <a class="download" id="download" href="/Taskey-1.2.1-Setup.exe" download>
+        <a class="download" id="download" href="/Taskey-1.4.0-Setup.exe" download>
           <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path d="M1 3.5 9 2.4V9H1zm9-1.3L19 1v8h-9zM1 10h8v7.6l-8-1.1zm9 0h9v9l-9-1.3z" />
           </svg>
@@ -41,7 +41,7 @@
           >
             <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg
         ></a>
-        <small>Windows 10/11 · x64 · <span id="build">v1.2.1</span></small>
+        <small>Windows 10/11 · x64 · <span id="build">v1.4.0</span></small>
       </section>
       <section id="setup">
         <h2>Getting started</h2>
@@ -54,43 +54,69 @@
             </p>
           </li>
           <li>
-            <h3>Connect Olostep</h3>
+            <h3>Bring your own keys</h3>
             <p>
-              Paste your own <a href="https://www.olostep.com/auth/">Olostep API key</a> on first launch.
-              Windows encrypts it for your account. Searches use your Olostep credits.
+              Open <b>API keys</b> in Taskey. Add <a href="https://console.groq.com/keys">Groq</a> or <a href="https://aistudio.google.com/apikey">Gemini</a> for
+              desktop control and OCR, and <a href="https://www.olostep.com/auth/">Olostep</a> for web research.
+              Windows encrypts saved keys for your account. Each provider bills your own usage.
             </p>
           </li>
           <li>
-            <h3>Start Ollama</h3>
+            <h3>Try a short command</h3>
             <p>
-              Desktop goals use a local model. Install <a href="https://ollama.com">Ollama</a> and run
-              <code>ollama pull qwen3.5:4b</code>. Try a dry run first: Taskey plans each step and touches
-              nothing. In Live mode, press Esc twice anywhere to stop it.
+              Choose <b>Show cursor</b> and Run live to watch the Windows pointer move without clicking or using a key. With Olostep, try
+              <code>/web Find three sights in Jaipur and save as a note</code>.
+              Check the steps and choose Run live.
             </p>
           </li>
         </ol>
       </section>
       <section id="release">
         <h2>Release notes</h2>
-        <h3>Version 1.2.1</h3>
+        <h3>Version 1.4.0</h3>
         <p>
-          New <b>Full permission</b> switch for Live goals: Taskey acts without asking, including sending
-          and pressing Enter. It still refuses dangerous commands and still asks before entering a
-          password or closing an app. It is off until you turn it on.
-        </p>
-        <h3>Version 1.2.0</h3>
-        <p>
-          Taskey is now a desktop agent. Type a goal, such as writing and sending an email, and Taskey
-          works through your apps with <a href="https://github.com/walidboulanouar/freefall">freefall</a>
-          on a local model. It asks before it sends a message, deletes, pays or enters a password, and
-          never answers for you. The local model is small and can pick the wrong window, so read each
-          question before approving.
+          Web goals now run in your Chrome through
+          <a href="https://github.com/browser-use/browser-harness">browser-harness</a>. Taskey reads the
+          page's own links, buttons and images instead of the screen, so steps like switching to Google's
+          Images tab and copying an image work. It asks before sending, submitting, paying, deleting or
+          signing in, never types passwords, and hands captchas and logins to you. Install it with
+          <code>uv tool install --python 3.12 browser-harness</code> and turn on
+          <code>chrome://inspect/#remote-debugging</code> in Chrome.
         </p>
         <p>
-          Travel is now one skill. Plan a trip from a document of places, with each journey and each
-          city searched in parallel. The simulated wallet is gone: for a Booking.com stay, Taskey fills
-          in your saved traveller details and stops on Booking.com's payment page, where you pay.
-          Flights and trains open the official booking page.
+          With a Gemini API key, Gemini plans desktop and web goals, much faster than the local model.
+          Put <code>GEMINI_API_KEY=...</code> in <code>%LOCALAPPDATA%\Taskey\.env</code>. With Gemini,
+          screenshots of your screen and the pages Taskey works on are sent to Google. Without a key,
+          Taskey keeps using the local model. Notepad goals now open a new tab before typing.
+        </p>
+        <h3>Version 1.3.2</h3>
+        <p>
+          Choose Display settings to open the Windows page and read each monitor’s current resolution
+          without using an API key. Desktop runs now show a countdown when the model provider requests
+          a short pause. Taskey retries only a planning request that has sent no input for that turn.
+        </p>
+        <h3>Version 1.3.1</h3>
+        <p>
+          Watch the real Windows cursor glide between controls. A teal ring follows motion and pulses
+          orange on clicks. Try <code>/cursor center</code> without a key, or use
+          <code>/desktop open Calculator</code> to work through visible controls.
+        </p>
+        <p>
+          Use <code>/ocr</code> to read visible text without clicking. Choose Gemini or Groq in the preview.
+          After you run it, switch to the target window. The reader waits four seconds and sends one
+          screenshot of the display under your pointer to your selected provider. Hide sensitive content first.
+        </p>
+        <h3>Version 1.3.0</h3>
+        <p>
+          Taskey now shows a plan and a finish condition before you run a goal. Open apps, calculate
+          and write notes directly on Windows. Use Olostep for sourced answers and page text.
+          For other tasks, Groq guides <a href="https://github.com/walidboulanouar/freefall">freefall</a>
+          using screenshots. Check the final screen before relying on a reported result.
+        </p>
+        <p>
+          Desktop control sends screenshots to your selected provider even in Dry run. Live mode controls your computer.
+          Full permission can send messages, delete items and make purchases without asking again.
+          Leave it off for sensitive tasks. Press Esc twice during desktop control to stop.
         </p>
         <details>
           <summary>Installer SHA-256</summary>
@@ -99,9 +125,10 @@
         <details>
           <summary>Where does my data go?</summary>
           <p>
-            Saved trips, history and cached results stay on your device. In-app searches send search details
-            to Olostep. Hotel research can use OpenStreetMap for geocoding. Opening a provider sends your
-            query to that site. Manage your saved key in Settings. Desktop goals send screenshots only to the local model on this PC. Your traveller profile is encrypted on this PC and is sent only to the booking site you choose.
+            The selected provider receives desktop goals and screen images. Groq also processes trip text.
+            Olostep receives web questions, requested URLs and travel searches.
+            Hotel research can use OpenStreetMap. Opening a provider sends your query to that site.
+            Manage or remove each saved key in API keys. No shared credentials are included.
           </p>
         </details>
       </section>
