@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Get Taskey for Windows. Search stays, compare airfares, check train schedules and find restaurants with Olostep."
+      content="Get Taskey for Windows. State a goal and Taskey uses your desktop to reach it, on a local model. Travel search with Olostep included."
     />
     <title>Taskey for Windows · Download</title>
     <link rel="icon" href="/favicon.svg" />
@@ -20,11 +20,12 @@
     </header>
     <main>
       <section class="hero">
-        <h1>Where to <em>next?</em></h1>
+        <h1>What should Taskey <em>do?</em></h1>
         <p>
-          Set your dates. Taskey finds a match and runs a simulated booking with an instant sample invoice.
+          State a goal. Taskey uses your keyboard and mouse to reach it, and asks before it sends,
+          deletes or pays. It runs on a local model on your PC.
         </p>
-        <a class="download" id="download" href="/Taskey-1.1.5-Setup.exe" download>
+        <a class="download" id="download" href="/Taskey-1.2.0-Setup.exe" download>
           <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path d="M1 3.5 9 2.4V9H1zm9-1.3L19 1v8h-9zM1 10h8v7.6l-8-1.1zm9 0h9v9l-9-1.3z" />
           </svg>
@@ -40,7 +41,7 @@
           >
             <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg
         ></a>
-        <small>Windows 10/11 · x64 · <span id="build">v1.1.5</span></small>
+        <small>Windows 10/11 · x64 · <span id="build">v1.2.0</span></small>
       </section>
       <section id="setup">
         <h2>Getting started</h2>
@@ -60,25 +61,30 @@
             </p>
           </li>
           <li>
-            <h3>Turn on Auto-book</h3>
+            <h3>Start Ollama</h3>
             <p>
-              Pick a hotel, flight, Indian train or restaurant search. Auto-book selects a live result and
-              pays from a simulated wallet. No actual ticket, reservation or charge is created.
+              Desktop goals use a local model. Install <a href="https://ollama.com">Ollama</a> and run
+              <code>ollama pull qwen3.5:4b</code>. Try a dry run first: Taskey plans each step and touches
+              nothing. In Live mode, press Esc twice anywhere to stop it.
             </p>
           </li>
         </ol>
       </section>
       <section id="release">
         <h2>Release notes</h2>
-        <h3>Version 1.1.5</h3>
+        <h3>Version 1.2.0</h3>
         <p>
-          Review prices from multiple booking sites together through Google Hotels.
-          Comparison rates require manual review and cannot trigger Auto-book.
-          Compare up to three distinct hotels, filter by star class or airport distance and review
-          preferences in dropdowns. Balanced search favors quality within your budget.
-          This update also fixes a reconnect loop after upgrades.
-          Choose <b>Settings → Check for updates</b> to install the fix. If Taskey is already stuck
-          reconnecting, close it and run the installer from this page.
+          Taskey is now a desktop agent. Type a goal, such as writing and sending an email, and Taskey
+          works through your apps with <a href="https://github.com/walidboulanouar/freefall">freefall</a>
+          on a local model. It asks before it sends a message, deletes, pays or enters a password, and
+          never answers for you. The local model is small and can pick the wrong window, so read each
+          question before approving.
+        </p>
+        <p>
+          Travel is now one skill. Plan a trip from a document of places, with each journey and each
+          city searched in parallel. The simulated wallet is gone: for a Booking.com stay, Taskey fills
+          in your saved traveller details and stops on Booking.com's payment page, where you pay.
+          Flights and trains open the official booking page.
         </p>
         <details>
           <summary>Installer SHA-256</summary>
@@ -89,7 +95,7 @@
           <p>
             Saved trips, history and cached results stay on your device. In-app searches send search details
             to Olostep. Hotel research can use OpenStreetMap for geocoding. Opening a provider sends your
-            query to that site. Manage your saved key in Settings. The wallet and invoices stay on this PC.
+            query to that site. Manage your saved key in Settings. Desktop goals send screenshots only to the local model on this PC. Your traveller profile is encrypted on this PC and is sent only to the booking site you choose.
           </p>
         </details>
       </section>

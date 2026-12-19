@@ -34,13 +34,19 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from paths import CACHE, ROOT
+from paths import CACHE, DESKTOP, ROOT
 from services.events import bus
 
 router = APIRouter(prefix="/api")
 
+# Config and run logs live in the per-user data folder in both builds.
 FREEFALL_HOME = Path(os.getenv("TASKEY_FREEFALL_HOME", CACHE))
-FREEFALL_EXE = FREEFALL_HOME / "freefall-venv" / "Scripts" / "freefall.exe"
+# The installer ships a frozen freefall next to Taskey.exe; a source checkout uses
+# the virtualenv from scripts/install_freefall.ps1.
+FREEFALL_EXE = (
+    Path(sys.executable).parent / "freefall" / "freefall.exe" if DESKTOP
+    else FREEFALL_HOME / "freefall-venv" / "Scripts" / "freefall.exe"
+)
 FREEFALL_CONFIG = FREEFALL_HOME / "freefall.toml"
 MODEL = os.getenv("TASKEY_DESKTOP_MODEL", "ollama:qwen3.5:4b")
 CONFIRM_TIMEOUT_S = 60
@@ -272,6 +278,23 @@ def installed() -> bool:
     return Path(freefall_command()[0]).exists()
 
 
+_version: str | None = None
+
+
+def freefall_version() -> str | None:
+    """Ask the executable itself - the installed app ships no freefall sources."""
+    global _version
+    if _version is None:
+        try:
+            out = subprocess.run([*freefall_command(), "--version"], capture_output=True, text=True,
+                                 timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if m := re.search(r"(\d+\.\d+\.\d+)", out.stdout + out.stderr):
+                _version = m[1]
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return _version
+
+
 def ensure_config() -> None:
     FREEFALL_HOME.mkdir(parents=True, exist_ok=True)
     if not FREEFALL_CONFIG.exists() or FREEFALL_CONFIG.read_text(encoding="utf-8") != CONFIG_TEXT:
@@ -420,12 +443,8 @@ async def harness_status() -> dict[str, Any]:
                      "Use dry run first; a larger model is one setting away.")
     if sys.platform != "win32":
         notes.append("This build drives Windows desktops.")
-    version = None
-    if FREEFALL_EXE.exists():
-        meta = next((FREEFALL_HOME / "freefall-src").glob("pyproject.toml"), None)
-        if meta and (m := re.search(r'^version = "([^"]+)"', meta.read_text(encoding="utf-8"), re.M)):
-            version = m[1]
-    else:
+    version = await asyncio.to_thread(freefall_version) if installed() else None
+    if not installed():
         notes.append("freefall is not installed.")
     return {"available": FREEFALL_EXE.exists() and reachable, "freefall_version": version,
             "model": MODEL, "model_reachable": reachable, "notes": notes,

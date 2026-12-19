@@ -20,6 +20,7 @@ RestartApplications=no
 [Files]
 Source: "..\.cache\CloseTaskey.exe"; Flags: dontcopy
 Source: "..\.cache\dist\Taskey\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\.cache\dist\freefall\*"; DestDir: "{app}\freefall"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\Taskey"; Filename: "{app}\Taskey.exe"
 Name: "{autodesktop}\Taskey"; Filename: "{app}\Taskey.exe"
