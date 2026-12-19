@@ -33,6 +33,55 @@ def load_settings() -> None:
             os.environ.setdefault(key, value)
 
 
+def migrate_env() -> None:
+    """Move desktop provider keys to DPAPI without rewriting unrelated settings."""
+    if not DESKTOP or not WINDOWS:
+        return
+    from io import StringIO
+    from dotenv.parser import parse_stream
+
+    path = DATA / ".env"
+    tmp = None
+    try:
+        original = path.read_bytes()
+        bindings = list(parse_stream(StringIO(original.decode("utf-8-sig"), newline="")))
+        names = {"GEMINI_API_KEY", "OLOSTEP_API_KEY", "OCR_SPACE_API_KEY"}
+        values = {item.key: item.value for item in bindings if item.key in names and not item.error}
+        moved = set()
+        for name, value in values.items():
+            if not value or not value.strip() or _file(name).exists():
+                continue
+            try:
+                save(name, value.strip())
+            except (OSError, HTTPException):
+                continue
+            moved.add(name)
+            _configured.pop(name, None)
+        if not moved:
+            return
+        # dotenv attaches preceding blank lines to the next binding.
+        text = "".join(b.original.string if b.key not in moved or b.error else
+                       b.original.string[:len(b.original.string) - len(b.original.string.lstrip("\r\n"))]
+                       for b in bindings)
+        encoding = "utf-8-sig" if original.startswith(b"\xef\xbb\xbf") else "utf-8"
+        with tempfile.NamedTemporaryFile(dir=DATA, delete=False) as file:
+            tmp = Path(file.name)
+            file.write(text.encode(encoding))
+            file.flush()
+            os.fsync(file.fileno())
+        if path.read_bytes() == original:
+            os.replace(tmp, path)
+    except (OSError, UnicodeError):
+        # Leave the original intact if the file is unreadable, locked or being edited.
+        return
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def child_env() -> dict[str, str]:
     """Minimum environment for launching Windows, Python and browser processes."""
     keep = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "TEMP", "TMP",

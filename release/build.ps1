@@ -28,6 +28,14 @@ uv pip install --python .cache/freefall-venv/Scripts/python.exe pyinstaller
 if ((& .cache/dist/freefall/freefall.exe --version) -notmatch '^freefall \d') { throw "Frozen freefall does not start" }
 $workPath = if ($LocalOnly) { '.cache/build-local' } else { '.cache/build' }
 & $python -m PyInstaller --noconfirm --windowed --name Taskey --icon ../release/taskey.ico --distpath .cache/dist --workpath $workPath --specpath .cache --paths backend --hidden-import win32crypt --hidden-import win32gui --hidden-import win32process --collect-data airportsdata --collect-submodules tiktoken_ext --add-data "../frontend/dist:web" --add-data "../backend/services/update.pub:services" backend/desktop.py
+function Test-FrozenTaskey {
+    param([string]$Manifest)
+    $arguments = @('--self-test')
+    if ($Manifest) { $arguments += $Manifest }
+    $process = Start-Process -FilePath '.cache/dist/Taskey/Taskey.exe' -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw 'Taskey frozen self-test failed. Check taskey-self-test.log.' }
+}
+Test-FrozenTaskey
 if ($LocalOnly) {
     $installerDir = Join-Path (Get-Location) '.cache/local-installer'
     & $compiler /Qp "/DVersion=$version" "/O$installerDir" "/FTaskey-$version-OCR-Recovery-Setup" release/taskey.iss
@@ -41,3 +49,4 @@ Copy-Item frontend/public/art/positano.jpg,frontend/public/favicon.svg release/p
 Copy-Item frontend/node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2 release/public/serif.woff2
 Copy-Item frontend/node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2 release/public/sans.woff2
 & $python release/sign.py $version release/public
+Test-FrozenTaskey 'release/public/latest.json'

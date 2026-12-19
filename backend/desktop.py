@@ -18,7 +18,8 @@ from services.credentials import child_env
 from services.window_lifetime import TITLE, WindowLifetime, Windows
 from fastapi.staticfiles import StaticFiles
 
-from main import app, session
+from main import app, SESSION_TOKEN
+from services import credentials, updates
 from services.local_session import ADDRESS, PORT
 from browser_launch import edge_executable
 from paths import DATA
@@ -47,7 +48,8 @@ async def index():
     html = (WEB / "index.html").read_text(encoding="utf8")
     for title in ("Taskey · Desktop agent", "Taskey · Travel planner"):
         html = html.replace(f"<title>{title}</title>", f"<title>{TITLE}</title>", 1)
-    html = html.replace("</head>", '<meta name="taskey-desktop" content="1"></head>')
+    html = html.replace("</head>", '<meta name="taskey-desktop" content="1">'
+                        f'<meta name="taskey-token" content="{SESSION_TOKEN}"></head>')
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
@@ -75,13 +77,13 @@ def self_test():
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url=ADDRESS) as client:
-                assert (await client.get("/api/health")).status_code == 403
-                headers = {"Origin": ADDRESS, "X-Taskey-Launch": session.ticket}
-                assert (await client.post("/api/session", headers=headers)).status_code == 204
-                assert (await client.post("/api/session", headers=headers)).status_code == 403
+                assert (await client.post("/api/goal")).status_code == 403
+                assert (await client.get("/api/goals", headers={"X-Taskey-Token": SESSION_TOKEN})).is_success
+                assert (await client.get("/openapi.json")).status_code == 404
                 assert (await client.get("/api/health")).json()["desktop"]
                 response = await client.get(LAUNCH_URL)
                 assert TITLE in response.text and 'name="taskey-desktop"' in response.text
+                assert f'<meta name="taskey-token" content="{SESSION_TOKEN}">' in response.text
                 assert response.headers["Cache-Control"] == "no-store"
                 assert (await client.get("/art/coast.webp")).is_success
                 assert airport("Delhi")[1] == "DEL"
@@ -90,10 +92,8 @@ def self_test():
     asyncio.run(test())
 
 
-def launch(reopen=False):
-    # Fragments stay out of HTTP requests. The existing profile handles a second launch.
-    url = LAUNCH_URL if reopen else f"{LAUNCH_URL}#launch={session.ticket}"
-    subprocess.Popen([str(edge_executable()), f"--app={url}", f"--user-data-dir={DATA / 'app-profile'}",
+def launch():
+    subprocess.Popen([str(edge_executable()), f"--app={LAUNCH_URL}", f"--user-data-dir={DATA / 'app-profile'}",
                       "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--window-size=1370,920"], env=child_env())
 
 
@@ -105,11 +105,13 @@ def run():
         sock.bind(("127.0.0.1", PORT))
     except OSError:
         sock.close()
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ADDRESS + "/api/instance", timeout=3) as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ADDRESS + "/api/health", timeout=3) as response:
             if b'"desktop":true' not in response.read():
                 raise RuntimeError("Local port is already in use.")
-        launch(reopen=True)
+        launch()
         return
+    credentials.migrate_env()
+    updates.cleanup()
     config = uvicorn.Config(app, log_config=None, access_log=False, loop="asyncio",
                             timeout_graceful_shutdown=2, ws_ping_interval=10, ws_ping_timeout=10)
     server = uvicorn.Server(config)

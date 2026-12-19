@@ -20,6 +20,21 @@ import type {
 
 /** Everything goes through the Vite proxy — no hosts, no keys, ever. */
 const BASE = '/api'
+const token = document.querySelector<HTMLMetaElement>('meta[name="taskey-token"]')?.content
+
+/** Only same-origin browser links and the local event socket need a query token. */
+export function withToken(url: string): string {
+  if (!token) return url
+  const destination = new URL(url, location.origin)
+  const socketProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (destination.host !== location.host || destination.username || destination.password ||
+      !((destination.protocol === location.protocol && destination.pathname.startsWith('/api/')) ||
+        (destination.protocol === socketProtocol && destination.pathname.startsWith('/ws/')))) {
+    throw new Error('Unexpected local destination')
+  }
+  destination.searchParams.set('t', token)
+  return destination.href
+}
 
 export class ApiError extends Error {
   status: number
@@ -34,7 +49,12 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     // Let the browser set the multipart boundary itself.
-    headers: multipart ? { ...init?.headers } : { 'Content-Type': 'application/json', ...init?.headers },
+    headers: {
+      ...(multipart ? {} : { 'Content-Type': 'application/json' }),
+      ...init?.headers,
+      ...(token ? { 'X-Taskey-Token': token } : {}),
+    },
+    redirect: 'error',
   })
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({}))
@@ -80,7 +100,7 @@ export const api = {
   confirmPrice: (id: string) =>
     request<TaskSnapshot>(`/task/${id}/confirm-price`, { method: 'POST' }),
 
-  shotUrl: (filename: string) => `${BASE}/shots/${filename}`,
+  shotUrl: (filename: string) => withToken(`${BASE}/shots/${filename}`),
 
   preference: (id: string, optimization: Optimization) =>
     request<TaskSnapshot>(
@@ -95,7 +115,7 @@ export const api = {
   setDataMode: (mode: DataMode) =>
     request<{ mode: DataMode }>('/data-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
 
-  summaryUrl: (id: string) => `${BASE}/task/${id}/summary.html`,
+  summaryUrl: (id: string) => withToken(`${BASE}/task/${id}/summary.html`),
 
   /* ---- 1.2.0 · harness ------------------------------------------------ */
 

@@ -1,6 +1,6 @@
 import type { AppEvent } from '../types/contract'
 import { useTaskey } from '../stores/useTaskey'
-import { api } from './api'
+import { api, withToken } from './api'
 
 type StreamHooks = {
   onEvent: (e: AppEvent) => void
@@ -43,7 +43,7 @@ export class EventStream {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     let ws: WebSocket
     try {
-      ws = new WebSocket(`${proto}//${window.location.host}/ws/${this.id}`)
+      ws = new WebSocket(withToken(`${proto}//${window.location.host}/ws/${this.id}`))
     } catch {
       this.scheduleRetry()
       return

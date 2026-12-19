@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import secrets
+import re
 import math
 import os
 import sys
@@ -26,7 +29,7 @@ from fastapi.responses import FileResponse, HTMLResponse  # noqa: E402
 from pydantic import BaseModel, Field, SecretStr
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
-from services.local_session import ADDRESS, LocalSession, RequestSizeLimit
+from services.local_session import ADDRESS, RequestSizeLimit
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from providers.travel import Search, search, places
@@ -78,13 +81,14 @@ async def lifespan(app: FastAPI):
         runtime.shutdown_runtime()
 
 
-session = LocalSession()
+SESSION_TOKEN = secrets.token_urlsafe(32)
 app = FastAPI(title="Taskey", version=updates.VERSION, lifespan=lifespan,
+              docs_url=None if DESKTOP else "/docs", redoc_url=None if DESKTOP else "/redoc",
               openapi_url=None if DESKTOP else "/openapi.json")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[] if DESKTOP else ["http://127.0.0.1:5173", "http://localhost:5173"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -94,10 +98,8 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 
 def valid_origin(request):
     origin = request.headers.get("origin")
-    if DESKTOP:
-        return ("http://" + request.headers.get("host", "") == ADDRESS
-                and request.headers.get("sec-fetch-site") in (None, "same-origin", "none")
-                and (origin == ADDRESS or (origin is None and getattr(request, "method", "") in {"GET", "HEAD"})))
+    if DESKTOP and request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+        return False
     if origin is None:
         return True
     return origin == "http://" + request.headers.get("host", "") or (
@@ -105,16 +107,21 @@ def valid_origin(request):
     )
 
 
+def valid_token(request) -> bool:
+    token = request.headers.get("x-taskey-token") or request.query_params.get("t", "")
+    return token.isascii() and hmac.compare_digest(token, SESSION_TOKEN)
+
+
 @app.middleware("http")
 async def protect_local_app(request: Request, call_next):
     path = request.url.path
+    public = ((request.method == "GET" and path == "/api/health")
+              or (request.method == "POST" and re.fullmatch(r"/api/desktop/[0-9a-fA-F-]{32,36}", path)))
     if not valid_origin(request):
         response = JSONResponse({"detail": "Local requests only"}, status_code=403)
-    elif DESKTOP and path == "/api/session" and request.method == "POST":
-        response = session.exchange(request)
-    elif DESKTOP and path == "/api/instance" and request.method == "GET":
-        response = JSONResponse({"desktop": True})
-    elif DESKTOP and path.startswith("/api/") and not session.accepts(request):
+    elif DESKTOP and path in {"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}:
+        response = JSONResponse({"detail": "Not found"}, status_code=404)
+    elif DESKTOP and path.startswith("/api/") and not public and not valid_token(request):
         response = JSONResponse({"detail": "Reopen Taskey to start a private session."}, status_code=403)
     else:
         response = await call_next(request)
@@ -123,8 +130,9 @@ async def protect_local_app(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    if DESKTOP:
-        response.headers["Content-Security-Policy"] = (
+    if "Content-Security-Policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = ("frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+                                                        if not DESKTOP else
             "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; "
             "form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
             "connect-src 'self' " + ADDRESS.replace("http:", "ws:")
@@ -397,7 +405,9 @@ async def shot(filename: str) -> FileResponse:
 async def summary(task_id: str) -> HTMLResponse:
     task = _task_or_404(task_id)
     task.require(WorkflowState.CHECKOUT_READY)
-    return HTMLResponse(render_summary(task))
+    return HTMLResponse(render_summary(task), headers={
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"
+    })
 
 
 app.include_router(api)
@@ -409,7 +419,7 @@ app.include_router(desktop.router)
 
 @app.websocket("/ws/{task_id}")
 async def websocket_endpoint(websocket: WebSocket, task_id: str) -> None:
-    if not valid_origin(websocket) or (DESKTOP and not session.accepts(websocket)):
+    if not valid_origin(websocket) or (DESKTOP and not valid_token(websocket)):
         await websocket.close()
         return
     await websocket.accept()

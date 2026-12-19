@@ -4,6 +4,9 @@ import base64
 import hashlib
 import json
 import re
+import os
+import shutil
+import time
 import subprocess
 import tempfile
 from pathlib import Path
@@ -16,11 +19,34 @@ from fastapi import APIRouter, HTTPException
 from services.credentials import child_env
 from paths import DATA, DESKTOP
 
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 SITE = "https://taskey-travel.vercel.app"
 router = APIRouter(prefix="/api/update")
 lock = asyncio.Lock()
 installer = None
+
+
+def cleanup() -> None:
+    """Retire old installer directories. Skip active processes and uncertain paths."""
+    cutoff = time.time() - 3600
+    for folder in DATA.glob("update-*"):
+        try:
+            if (not folder.is_dir() or folder.is_symlink() or os.path.isjunction(folder)
+                    or folder.resolve().parent != DATA.resolve() or folder.stat().st_mtime >= cutoff):
+                continue
+            if installer is not None and installer.poll() is None and Path(installer.args[0]).parent == folder:
+                continue
+            # An installer started by the previous instance can still be running.
+            # Windows denies opening a mapped executable for writing. Never truncate it.
+            if os.name == "nt":
+                for exe in folder.glob("*.exe"):
+                    if exe.is_symlink():
+                        raise OSError("Unexpected installer link")
+                    with exe.open("r+b"):
+                        pass
+            shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def newer(version):

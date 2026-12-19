@@ -46,7 +46,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
                 desktop["launch"]()
             url = next(arg.removeprefix("--app=") for arg in launch.call_args.args[0]
                        if arg.startswith("--app="))
-            self.assertTrue(url.startswith(f"http://127.0.0.1:48732/?v={app.version}#launch="))
+            self.assertEqual(url, f"http://127.0.0.1:48732/?v={app.version}")
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url=desktop["ADDRESS"]) as client:
                 for path in (url, "/", "/index.html"):
@@ -54,6 +54,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.headers["cache-control"], "no-store")
                     self.assertIn(TITLE, response.text)
+                    self.assertIn('name="taskey-token"', response.text)
                     self.assertIn('name="taskey-desktop"', response.text)
 
     def test_window_open_without_websockets_or_heartbeats(self):
