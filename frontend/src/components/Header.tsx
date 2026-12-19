@@ -271,8 +271,8 @@ export function Header({ library, onLibrary }: Library) {
       document.removeEventListener('keydown', escape)
     }
   }, [])
-  /** Leave the current travel run (if any) for the harness home or the Travel skill. */
-  function leave(to: 'home' | 'travel') {
+  /** Leave the current travel run (if any) for chat or another skill. */
+  function leave(to: 'home' | 'travel' | 'desktop') {
     if (taskId && taskRunning && !confirm('Leave this search and stop the current task?')) return
     if (taskId) void api.stop(taskId).catch(() => {})
     sessionStorage.removeItem('taskey.task_id')
@@ -289,10 +289,10 @@ export function Header({ library, onLibrary }: Library) {
         <TaskeyWordmark />
       </button>
       <nav>
-        {screen !== 'home' && (
-          <button onClick={home} title="Back to goals">
+        {screen !== 'desktop' && (
+          <button onClick={() => leave('desktop')} title="Desktop goals">
             <Target />
-            <span>Goals</span>
+            <span>Desktop</span>
           </button>
         )}
         {screen !== 'travel' ? (

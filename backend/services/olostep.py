@@ -92,6 +92,37 @@ class OlostepClient:
     def credits_remaining(self) -> int:
         return max(CREDIT_ALLOWANCE - app_credits_used(), 0)
 
+    async def search_public_web(self, query: str) -> list[dict[str, Any]]:
+        """Search and retrieve a small set of public pages in one request."""
+        if not self.configured:
+            raise MissingKeyError("Connect Olostep in Settings to research the web.")
+        if self.use_cache:
+            raise OlostepError("Switch to live data in Settings to research the web.")
+        try:
+            async with httpx.AsyncClient(timeout=40) as client:
+                response = await client.post(
+                    f"{API_BASE}/searches",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    json={
+                        "query": query,
+                        "limit": 4,
+                        "scrape_options": {"formats": ["markdown"], "timeout": 25},
+                    },
+                )
+                response.raise_for_status()
+                body = response.json()
+                links = body["result"]["links"]
+                credits = body.get("credits_consumed")
+                if not isinstance(links, list):
+                    raise ValueError("Invalid search results")
+        except httpx.HTTPStatusError as exc:
+            raise OlostepError(f"Web research failed (Olostep HTTP {exc.response.status_code}).") from exc
+        except (httpx.RequestError, KeyError, TypeError, ValueError) as exc:
+            raise OlostepError("Olostep did not return usable search results. Try again.") from exc
+        if type(credits) is int and credits > 0:
+            _add_usage(credits)
+        return links
+
     def _cache_path(self, payload: dict[str, Any]) -> Path:
         key = hashlib.sha256(
             json.dumps(payload, sort_keys=True, default=str).encode()

@@ -2,7 +2,18 @@
 
 [Download Taskey for Windows](https://taskey-travel.vercel.app) · [Artwork](docs/ARTWORK.md)
 
-Taskey is a desktop agent harness for Windows. State a goal, such as "write an email to Priya saying I'll be late and send it", and Taskey uses your keyboard and mouse to reach it, the way OpenAI Skydive does. It runs the React client and FastAPI server together on Windows x64 in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
+Taskey is a local agent harness for Windows. It runs the React client and FastAPI server together on Windows x64 in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
+
+## Chat, research, and email drafts
+
+Chat is the home screen. The **Desktop** and **Travel** buttons open the existing skills.
+
+- **Chat** and **Email draft** use the model client from [Saad Kamal’s Opensky v0.9.2](https://github.com/saadkamal/opensky/tree/v0.9.2) with local Ollama. Chat sends text to the model and can ask for missing details before drafting.
+- **Research** sends a public search query to Olostep, reads up to four results, and uses the local model to summarize the evidence. Connect Olostep in Settings. Research uses credits and carries source links in the response. Avoid including personal information in public research requests.
+- **Open Taskey browser**, source links, and webmail handoff use a dedicated Microsoft Edge profile. Sign in yourself. Review and copy a draft, then paste and send it yourself in webmail. The chat has no browser write or desktop input tools.
+- The transcript is kept in memory for the current Taskey window.
+
+Install the source checkout’s Opensky dependency with `pwsh scripts/install_opensky.ps1`. For an installed Taskey desktop build, use `pwsh scripts/install_opensky.ps1 -InstalledTaskey` from this repo. The script needs Git and Node.js 24. Run Ollama and pull the configured `LOCAL_MODEL` (`qwen3.5:4b` by default). Chat uses `OLLAMA_BASE_URL` on loopback.
 
 The source tree is version 1.2.0 in development. The download page still serves 1.1.5, the travel-only release.
 

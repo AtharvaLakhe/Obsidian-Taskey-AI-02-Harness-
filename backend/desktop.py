@@ -18,6 +18,7 @@ from services.window_lifetime import TITLE, WindowLifetime, Windows
 from fastapi.staticfiles import StaticFiles
 
 from main import app
+from browser_launch import edge_executable
 from paths import DATA
 
 PORT = 48732
@@ -82,12 +83,7 @@ def self_test():
 
 
 def launch():
-    paths = [Path(os.getenv(folder, "")) / "Microsoft/Edge/Application/msedge.exe"
-             for folder in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
-    edge = next((p for p in paths if p.is_file()), None)
-    if not edge:
-        raise OSError("Taskey needs Microsoft Edge. Install Edge and reopen Taskey.")
-    subprocess.Popen([str(edge), f"--app={LAUNCH_URL}", f"--user-data-dir={DATA / 'app-profile'}",
+    subprocess.Popen([str(edge_executable()), f"--app={LAUNCH_URL}", f"--user-data-dir={DATA / 'app-profile'}",
                       "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--window-size=1370,920"])
 
 

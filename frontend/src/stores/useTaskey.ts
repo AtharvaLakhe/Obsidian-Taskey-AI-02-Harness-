@@ -22,7 +22,7 @@ import {
   type WorkflowState,
 } from '../types/contract'
 
-export type Screen = 'home' | 'clarify' | 'work' | 'compare' | 'checkout' | 'trip' | 'travel' | 'goal'
+export type Screen = 'home' | 'clarify' | 'work' | 'compare' | 'checkout' | 'trip' | 'travel' | 'goal' | 'desktop'
 export type Connection = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed'
 
 const seedAgents = (): Agent[] =>

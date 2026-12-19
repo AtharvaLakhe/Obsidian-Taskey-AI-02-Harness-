@@ -21,7 +21,7 @@ if (!(Test-Path .cache/freefall-venv/Scripts/python.exe)) { & pwsh scripts/insta
 uv pip install --python .cache/freefall-venv/Scripts/python.exe pyinstaller
 & .cache/freefall-venv/Scripts/python.exe -m PyInstaller --noconfirm --console --name freefall --distpath .cache/dist --workpath .cache/build-freefall --specpath .cache --collect-all freefall --collect-submodules freefall --hidden-import win32api --hidden-import win32con --hidden-import pywintypes --hidden-import win32gui --hidden-import win32process release/freefall_entry.py
 if ((& .cache/dist/freefall/freefall.exe --version) -notmatch '^freefall \d') { throw "Frozen freefall does not start" }
-& $python -m PyInstaller --noconfirm --windowed --name Taskey --icon ../release/taskey.ico --distpath .cache/dist --workpath .cache/build --specpath .cache --paths backend --hidden-import win32crypt --hidden-import win32gui --hidden-import win32process --collect-data airportsdata --collect-submodules tiktoken_ext --add-data "../frontend/dist:web" --add-data "../backend/services/update.pub:services" backend/desktop.py
+& $python -m PyInstaller --noconfirm --windowed --name Taskey --icon ../release/taskey.ico --distpath .cache/dist --workpath .cache/build --specpath .cache --paths backend --hidden-import win32crypt --hidden-import win32gui --hidden-import win32process --collect-data airportsdata --collect-submodules tiktoken_ext --add-data "../frontend/dist:web" --add-data "../backend/services/update.pub:services" --add-data "../backend/harness/opensky_bridge.cjs:harness" backend/desktop.py
 & $compiler /Qp "/DVersion=$version" release/taskey.iss
 Copy-Item download/* release/public/
 Copy-Item frontend/public/*-LICENSE.txt release/public/

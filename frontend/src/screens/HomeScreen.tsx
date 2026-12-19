@@ -249,7 +249,7 @@ export function HomeScreen({ library, onLibrary }: Library) {
         ) : (
           <>
             <div className="skill-crumb">
-              <button onClick={() => setScreen('home')}>Goals</button>
+              <button onClick={() => setScreen('home')}>Chat</button>
               <span>/</span>
               <strong>Travel skill</strong>
             </div>
