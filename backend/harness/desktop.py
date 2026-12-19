@@ -543,7 +543,10 @@ def _start_reader(run: GoalRun, prompt: str) -> None:
 
 def start(goal: str, mode: str, full_permission: bool = False, ocr_recovery: bool = False) -> GoalRun:
     global _active, _loop
-    browser = browser_agent.is_browser_goal(goal) and browser_agent.available()
+    # Only a single web task goes to the browser agent. A goal that mixes desktop apps and
+    # the web ("open notepad, then open chrome") stays with freefall, which drives both.
+    browser = (browser_agent.is_browser_goal(goal) and browser_agent.available()
+               and len(split_goal(goal)) == 1)
     if not browser and not installed():
         raise HTTPException(503, "freefall is not installed. Run scripts/install_freefall.ps1.")
     with _lock:

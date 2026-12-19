@@ -158,6 +158,17 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         for goal in ["open notepad and make a gym planner for a week", "open calculator and add 2 and 2"]:
             self.assertFalse(ba.is_browser_goal(goal), goal)
 
+    async def test_mixed_desktop_and_web_goals_stay_with_freefall(self):
+        # Regression: "chrome" anywhere in a multi-step goal sent Notepad steps to the browser agent.
+        self.enterContext(patch.object(desktop, "_active", None))
+        self.enterContext(patch.object(ba, "available", lambda: True))
+        self.enterContext(patch.object(desktop, "ensure_config", lambda: None))
+        fake = [sys.executable, str(ROOT / "tests" / "fake_freefall.py")]
+        self.enterContext(patch.object(desktop, "freefall_command", lambda: fake))
+        run = desktop.start("open notepad, then open chrome", "dry-run")
+        self.assertEqual(run.engine, "desktop")
+        await asyncio.to_thread(desktop.stop, run)
+
     async def test_browser_goal_runs_through_the_shared_confirmation_relay(self):
         self.enterContext(patch.object(desktop, "_active", None))
         self.enterContext(patch.object(ba, "available", lambda: True))
