@@ -4,7 +4,7 @@ import { api, problem } from '../services/api'
 import { cx } from '../lib/format'
 import type { HarnessStatus } from '../types/contract'
 
-/** What freefall's safety gate always asks about (docs/PLAN-1.2.0.md, PIVOT). */
+/** What freefall's safety gate always asks about (docs/history/PLAN-1.2.0.md, PIVOT). */
 export const GATED = [
   'sending a message or email',
   'deleting anything',

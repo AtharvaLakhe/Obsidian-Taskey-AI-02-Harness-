@@ -65,7 +65,7 @@ These observations predate Phase 1. They do not establish current machine setup.
 | **Playwright** | The earlier environment reported 1.66.1 and Chromium. |
 
 ## Credits
-The sponsor allowance is 5,000 per docs/DECISIONS.md. Current account balance
+The sponsor allowance is 5,000 per docs/history/DECISIONS.md. Current account balance
 was not checked. The local usage counter tracks app calls. Live scrapes write to
 `.cache/olostep/`. Task creation still defaults to live mode.
 

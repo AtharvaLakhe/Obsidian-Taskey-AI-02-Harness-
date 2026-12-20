@@ -1,8 +1,42 @@
 # Taskey
 
-[Download Taskey for Windows](https://taskey-travel.vercel.app) · [Security and privacy](SECURITY.md) · [Artwork](docs/ARTWORK.md)
+[![Taskey checks](https://github.com/AtharvaLakhe/Obsidian-Taskey-AI-02-Harness-/actions/workflows/checks.yml/badge.svg)](https://github.com/AtharvaLakhe/Obsidian-Taskey-AI-02-Harness-/actions/workflows/checks.yml)
 
-Taskey is a local agent harness for Windows. It runs the React client and FastAPI server together on Windows x64 in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
+[Download for Windows](https://taskey-travel.vercel.app) · [Architecture](docs/ARCHITECTURE.md) · [Security and privacy](SECURITY.md) · [API contract](docs/API_CONTRACT.md)
+
+**Taskey is a desktop agent harness for Windows.** Describe a goal in plain language, and Taskey works toward it on your own desktop, in your browser or in Gmail. Each run follows a visible agentic loop: understand, recall, plan, act, monitor, evaluate, reflect and remember. Travel planning is built in as a multi-agent skill.
+
+The React client and the FastAPI server run together on Windows x64, in Microsoft Edge app mode. Windows may warn about the installer because it has no Authenticode certificate.
+
+## Highlights
+
+- **One goal, the right agent.** Taskey sends each goal to one of three agents: the freefall desktop agent, the browser-harness Chrome agent or the Gmail email agent. Gemini plans every step.
+- **Agentic AI loop with episodic memory.** Every stage is driven by real run events and shown live. Finished goals are saved, encrypted for your Windows account, and similar past goals guide the planner.
+- **Multi-agent travel.** An orchestrator runs research, geographic, financial, decision and verification agents. The trip planner runs leg, stay and budget agents in parallel.
+- **Safe by construction.** Taskey never pays or books, and it never bypasses captcha, OTP or login. Keys are encrypted with DPAPI, the local API needs a per-launch token, and updates are signed with Ed25519.
+
+## Repository layout
+
+```
+backend/
+  main.py              FastAPI app, local-only security, WebSocket events
+  desktop.py           Windows launcher (Edge app mode, port 48732)
+  harness/             Desktop harness agents: desktop.py (router + freefall),
+                       browser_agent.py, email_skill.py, agentic.py (loop + memory),
+                       runtime.py (local LLM runtime for travel)
+  workflows/           Travel agents: orchestrator.py (orchestrator + 5 agents), trip.py
+  automation/          Checkout agent and its guard (stops at the payment page)
+  services/            Event bus, credentials (DPAPI), profile, updates, Olostep, ask router
+  providers/           Booking.com, Google Hotels and travel data adapters
+frontend/src/          React UI: screens/, components/, stores/, services/
+tests/                 unittest suite (fake freefall driver; no real desktop input)
+release/               Windows build, Inno Setup installer, release signing
+download/              Download site served from Vercel
+docs/                  Architecture, API contract, security plans; history/ holds earlier notes
+scripts/               freefall installer and provider probes used in development
+```
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) gives the exact file and function for every agent and key component.
 
 
 ## Desktop goals
@@ -80,4 +114,4 @@ Setup runs a temporary .NET Framework helper before checking for locked files. I
 5. Publish the installer as a GitHub release asset under the matching tag (for example, `v1.4.6`). Copy `release/public/latest.json` to `release/latest.json` and run `node release/site.mjs` to verify the published bytes. Push the signed manifest and site changes to main. Vercel builds and serves only `release/site` from the repository root.
 6. Verify the production download and signature with `.venv/Scripts/python release/verify.py`. The application checks on launch and from Settings. It prompts before downloading an available update, verifies its signed version, byte length and SHA-256, then opens the installer for user confirmation.
 
-The earlier design and progress notes in this repository describe the hotel prototype. This README covers the Windows release.
+Earlier design and progress notes for the hotel prototype are in [docs/history](docs/history). This README covers the Windows release.
