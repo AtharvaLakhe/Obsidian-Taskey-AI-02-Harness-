@@ -6,8 +6,8 @@ This file shows where every agent and key component lives, so you can answer "wh
 
 ```mermaid
 flowchart LR
-    UI["React UI<br/>frontend/src"] -- "REST /api + session token" --> API["FastAPI<br/>backend/main.py"]
-    API -- "events over /ws" --> UI
+    UI["React UI<br/>frontend/src"] -->|"REST /api + session token"| API["FastAPI<br/>backend/main.py"]
+    API -->|"events over /ws"| UI
     API --> H["Desktop harness<br/>backend/harness/desktop.py"]
     API --> T["Travel skill<br/>backend/workflows"]
     H --> FF["freefall agent<br/>(desktop input)"]
@@ -25,6 +25,69 @@ flowchart LR
 There are two products in one app:
 - **Desktop harness.** You state a goal and Taskey uses the desktop, browser or Gmail to reach it. Gemini does the planning.
 - **Travel skill.** Hotels, flights, trains and multi-city trips. A local model handles language, and deterministic Python computes every number.
+
+## How the agents form the agentic AI loop
+
+Every goal runs through one loop. Each box names the agent or component that does that stage. The loop repeats until the result check says the goal is achieved.
+
+```mermaid
+flowchart TD
+    U(["You: a goal in plain language"]) --> R
+
+    subgraph LOOP["Agentic AI loop: harness/agentic.py"]
+        R["1. Goal understanding<br/>Goal router<br/>desktop.py: start, split_goal"]
+        M["2. Memory retrieval<br/>Episodic memory: agentic.recall<br/>+ working memory: GoalRun tasks and steps"]
+        P["3. Planning<br/>Gemini planner"]
+        S{"Safety gate<br/>risky action?"}
+        A["4. Execute actions"]
+        O["5. Environment monitoring<br/>screenshots and page snapshots"]
+        E{"6. Result evaluation<br/>Goal achieved?"}
+        F["7. Self-reflection<br/>fresh look, different approach<br/>or ask you what happened"]
+        W["8. Memory update<br/>agentic.remember<br/>success or failure reason saved"]
+    end
+
+    subgraph AGENTS["Action agents"]
+        D["Desktop agent<br/>freefall: mouse and keyboard"]
+        B["Browser agent<br/>browser-harness: Chrome"]
+        EM["Email agent<br/>Gmail compose + Send"]
+    end
+
+    R --> M --> P --> S
+    S -->|"safe, or Full permission"| A
+    S -->|"needs approval"| YOU["You approve or deny"]
+    YOU -->|"approve"| A
+    A --> D & B & EM
+    D & B & EM --> O
+    O --> E
+    E -->|"No: next turn"| P
+    E -->|"Stuck"| F
+    F -->|"learn and adapt"| P
+    E -->|"Yes"| W
+    W --> DONE(["Goal achieved"])
+    W -.->|"lessons for the next similar goal"| M
+
+    LOOP -.->|"every stage streams events"| UI["Event bus to WebSocket<br/>Agent tray + live loop panel"]
+```
+
+The travel skill uses the same pattern with a team of agents. One orchestrator delegates, and each agent owns one job:
+
+```mermaid
+flowchart LR
+    Q(["Travel request"]) --> ASK["Ask router<br/>services/ask.py"]
+    ASK --> ORC["Taskey Orchestrator<br/>understands, asks for missing details"]
+    ASK --> TP["Trip planner<br/>reads places from a document"]
+
+    ORC --> RES["Research agent<br/>Olostep listings"]
+    RES --> GEO["Geographic agent<br/>distances, route"]
+    RES --> FIN["Financial agent<br/>true cost"]
+    GEO & FIN --> DEC["Decision agent<br/>filter and rank"]
+    DEC --> VER["Verification agent<br/>independent check"]
+    VER --> CO["Checkout agent + guard<br/>stops at the payment page"]
+
+    TP --> LEG["Leg agents<br/>one per journey, in parallel"]
+    TP --> STAY["Stay agents<br/>one per city, in parallel"]
+    LEG & STAY --> BUD["Budget agent<br/>adds it up"]
+```
 
 ## Agents
 
