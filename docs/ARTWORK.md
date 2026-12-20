@@ -13,3 +13,7 @@ Create a beautiful landscape contact sheet of FOUR separate illustrated vintage 
 ## Positano
 
 The desktop and download page use [Positano Panorama Mai 2018](https://commons.wikimedia.org/wiki/File:Positano_Panorama_Mai_2018.jpg) by Raymondlafourchette under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The image is displayed with a CSS crop and gradient overlay.
+
+## docs/assets/hero.svg and agentic-loop.svg
+
+The README banner and the animated agentic loop diagram are hand-built SVG in the app's palette (deep teal `#123c40`, cream `#fff6df`, coral `#ff925f`) with the Taskey paper-plane mark. They animate with CSS and SMIL, contain no scripts or external fonts, and stay still when the viewer prefers reduced motion. Edit and regenerate them with `python scripts/make_readme_art.py`.

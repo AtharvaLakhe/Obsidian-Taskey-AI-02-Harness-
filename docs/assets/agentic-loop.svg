@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" width="1040" height="500" role="img" aria-label="Taskey's agentic loop. A goal is understood, similar past goals are recalled, Gemini plans, a safety gate checks risky actions, the desktop, browser or email agent acts, the result is monitored and evaluated. If not achieved Taskey plans the next turn, or reflects and retries when stuck. When achieved, the result is saved to memory and feeds the next similar goal.">
+  <title>Taskey agentic loop</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9dbcbc"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3cc4b4"/></marker>
+    <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff925f"/></marker>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+  <style>
+    .bg { fill: #0d2a2e; }
+    .box { fill: #123c40; stroke: #fff6df; stroke-opacity: .16; stroke-width: 1.4; }
+    .agent { fill: #123c40; stroke: #3cc4b4; stroke-width: 1.6; animation: breathe 3s ease-in-out infinite; }
+    .done { fill: #123c40; stroke: #ff925f; stroke-width: 1.6; }
+    .group { fill: none; stroke: #fff6df; stroke-opacity: .22; stroke-dasharray: 5 4; stroke-width: 1.3; }
+    .t { font: 600 14px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #fff6df; text-anchor: middle; }
+    .s { font: 400 12px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #9dbcbc; text-anchor: middle; }
+    .gl { font: 600 13px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #fff6df; }
+    .lab { font: 500 12px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #9dbcbc; }
+    .lab.hot { fill: #3cc4b4; }
+    .lab.mem { fill: #ff925f; }
+    .ln { fill: none; stroke: #9dbcbc; stroke-opacity: .8; stroke-width: 1.5; stroke-dasharray: 6 5; animation: flow 1.6s linear infinite; }
+    .ln.hot { stroke: #3cc4b4; stroke-opacity: 1; stroke-width: 2; }
+    .ln.mem { stroke: #ff925f; stroke-opacity: .85; }
+    .token { fill: #ff925f; }
+    .trail { fill: #ff925f; opacity: .5; }
+    @keyframes flow { to { stroke-dashoffset: -22; } }
+    @keyframes breathe { 0%, 100% { stroke-opacity: .55; } 50% { stroke-opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .ln, .agent { animation: none; }
+      .tok { display: none; }
+    }
+  </style>
+  <rect class="bg" width="1040" height="500" rx="20"/>
+
+  <rect class="box" x="20" y="40" width="120" height="56" rx="28"/><text class="t" x="80.0" y="73.0">Your goal</text>
+  <rect class="box" x="180" y="40" width="150" height="56" rx="10"/><text class="t" x="255.0" y="64.0">1 Understand</text><text class="s" x="255.0" y="82.0">goal router</text>
+  <rect class="box" x="370" y="40" width="150" height="56" rx="10"/><text class="t" x="445.0" y="64.0">2 Recall</text><text class="s" x="445.0" y="82.0">past goals + this run</text>
+  <rect class="box" x="560" y="40" width="150" height="56" rx="10"/><text class="t" x="635.0" y="64.0">3 Plan</text><text class="s" x="635.0" y="82.0">Gemini planner</text>
+  <polygon class="box" points="840,24 914,68 840,112 766,68"/>
+  <text class="t" x="840" y="65">Safety gate</text><text class="s" x="840" y="82">risky action?</text>
+  <rect class="box" x="940" y="40" width="90" height="56" rx="10"/><text class="t" x="985.0" y="64.0">You</text><text class="s" x="985.0" y="82.0">approve</text>
+
+  <line class="ln" x1="140" y1="68" x2="178" y2="68" marker-end="url(#a)"/>
+  <line class="ln" x1="330" y1="68" x2="368" y2="68" marker-end="url(#a)"/>
+  <line class="ln" x1="520" y1="68" x2="558" y2="68" marker-end="url(#a)"/>
+  <line class="ln" x1="710" y1="68" x2="764" y2="68" marker-end="url(#a)"/>
+  <line class="ln" x1="914" y1="68" x2="938" y2="68" marker-end="url(#a)"/>
+
+  <rect class="group" x="545" y="150" width="485" height="100" rx="12"/>
+  <text class="gl" x="560" y="170">4 Execute actions</text>
+  <rect class="agent" x="558" y="178" width="148" height="56" rx="10"/><text class="t" x="632.0" y="202.0">Desktop agent</text><text class="s" x="632.0" y="220.0">freefall: mouse, keys</text>
+  <rect class="agent" x="716" y="178" width="148" height="56" rx="10"/><text class="t" x="790.0" y="202.0">Browser agent</text><text class="s" x="790.0" y="220.0">Chrome via CDP</text>
+  <rect class="agent" x="874" y="178" width="148" height="56" rx="10"/><text class="t" x="948.0" y="202.0">Email agent</text><text class="s" x="948.0" y="220.0">Gmail compose, Send</text>
+  <line class="ln" x1="840" y1="112" x2="840" y2="148" marker-end="url(#a)"/>
+  <text class="lab" x="832" y="136" text-anchor="end">safe, or Full permission</text>
+  <line class="ln" x1="985" y1="96" x2="985" y2="148" marker-end="url(#a)"/>
+  <text class="lab" x="977" y="136" text-anchor="end">approved</text>
+
+  <rect class="box" x="180" y="180" width="150" height="56" rx="10"/><text class="t" x="255.0" y="204.0">7 Reflect</text><text class="s" x="255.0" y="222.0">retry or ask you</text>
+  <rect class="box" x="716" y="310" width="148" height="56" rx="10"/><text class="t" x="790.0" y="334.0">5 Monitor</text><text class="s" x="790.0" y="352.0">screen + page read</text>
+  <line class="ln" x1="790" y1="250" x2="790" y2="308" marker-end="url(#a)"/>
+
+  <polygon class="box" points="520,294 602,338 520,382 438,338"/>
+  <text class="t" x="520" y="335">6 Goal</text><text class="t" x="520" y="352">achieved?</text>
+  <line class="ln" x1="716" y1="338" x2="604" y2="338" marker-end="url(#a)"/>
+
+  <polyline class="ln hot" points="520,294 520,125 600,125 600,98" marker-end="url(#b)"/>
+  <text class="lab hot" x="512" y="280" text-anchor="end">No: next turn</text>
+  <line class="ln hot" x1="330" y1="208" x2="516" y2="208"/>
+  <circle cx="520" cy="208" r="4.5" fill="#3cc4b4"/>
+  <text class="lab hot" x="425" y="200" text-anchor="middle">learn and adapt</text>
+  <polyline class="ln" points="438,338 255,338 255,238" marker-end="url(#a)"/>
+  <text class="lab" x="350" y="330" text-anchor="middle">stuck</text>
+
+  <rect class="box" x="445" y="410" width="150" height="56" rx="10"/><text class="t" x="520.0" y="434.0">8 Remember</text><text class="s" x="520.0" y="452.0">saved to memory</text>
+  <line class="ln" x1="520" y1="382" x2="520" y2="408" marker-end="url(#a)"/>
+  <text class="lab" x="528" y="400">Yes</text>
+  <rect class="done" x="640" y="410" width="130" height="56" rx="28"/><text class="t" x="705.0" y="443.0">Goal achieved</text>
+  <line class="ln" x1="595" y1="438" x2="638" y2="438" marker-end="url(#a)"/>
+
+  <polyline class="ln mem" points="445,448 140,448 140,125 445,125 445,98" marker-end="url(#c)"/>
+  <text class="lab mem" x="292" y="440" text-anchor="middle">lessons for the next similar goal</text>
+
+  <g class="tok">
+    <circle class="trail" r="9" filter="url(#soft)">
+      <animateMotion dur="14s" repeatCount="indefinite" path="M 80 68 H 840 V 206 H 790 V 338 H 520 V 125 H 600 V 68 H 840 V 206 H 790 V 338 H 520 V 438 H 700"/>
+    </circle>
+    <circle class="token" r="5.5">
+      <animateMotion dur="14s" repeatCount="indefinite" path="M 80 68 H 840 V 206 H 790 V 338 H 520 V 125 H 600 V 68 H 840 V 206 H 790 V 338 H 520 V 438 H 700"/>
+    </circle>
+  </g>
+</svg>

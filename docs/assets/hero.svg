@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Taskey: describe a goal and agents carry it out on your Windows desktop. A paper plane travels the eight-stage agentic loop.">
+  <title>Taskey: a desktop agent harness for Windows</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d2a2e"/><stop offset="1" stop-color="#123c40"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3cc4b4" stop-opacity="0.22"/><stop offset="1" stop-color="#3cc4b4" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#fff6df" fill-opacity="0.06"/>
+    </pattern>
+    <clipPath id="card"><rect width="1200" height="420" rx="24"/></clipPath>
+  </defs>
+  <style>
+    .lede { font: 400 21px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #9dbcbc; }
+    .word { font: 700 76px Georgia, 'Times New Roman', serif; fill: #fff6df; letter-spacing: -1px; }
+    .meta { font: 500 13px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #9dbcbc; letter-spacing: .4px; }
+    .chip rect { fill: #fff6df; fill-opacity: .04; stroke: #3cc4b4; stroke-opacity: .55; }
+    .chip text { font: 600 14px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #fff6df; }
+    .orbit { fill: none; stroke: #3cc4b4; stroke-opacity: .45; stroke-width: 1.6; stroke-dasharray: 3 9; animation: flow 2.4s linear infinite; }
+    .dot { fill: #123c40; stroke: #3cc4b4; stroke-width: 2; animation: lit 12s linear infinite; }
+    .halo { fill: #ff925f; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ping 12s ease-out infinite; }
+    .stage { font: 600 14px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #9dbcbc; animation: label 12s linear infinite; }
+    .core1 { font: 700 20px Georgia, 'Times New Roman', serif; fill: #fff6df; }
+    .core2 { font: 400 13px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; fill: #9dbcbc; }
+    @keyframes flow { to { stroke-dashoffset: -24; } }
+    @keyframes lit { 0%, 9% { fill: #ff925f; stroke: #ff925f; } 14%, 100% { fill: #123c40; stroke: #3cc4b4; } }
+    @keyframes ping { 0% { opacity: .55; transform: scale(.4); } 12% { opacity: 0; transform: scale(1.5); } 100% { opacity: 0; } }
+    @keyframes label { 0%, 9% { fill: #fff6df; } 14%, 100% { fill: #9dbcbc; } }
+    @media (prefers-reduced-motion: reduce) {
+      .orbit, .dot, .halo, .stage { animation: none; }
+      .plane { display: none; }
+    }
+  </style>
+  <g clip-path="url(#card)">
+    <rect width="1200" height="420" fill="url(#bg)"/>
+    <rect width="1200" height="420" fill="url(#grid)"/>
+    <circle cx="850" cy="210" r="300" fill="url(#glow)"/>
+  </g>
+
+  <g class="intro">
+    <rect x="64" y="62" width="64" height="64" rx="20" fill="#123c40" stroke="#fff6df" stroke-opacity=".14"/>
+    <g transform="translate(64,62) scale(1.333)">
+      <path fill="#fff6df" d="M6 24 40 8 24 42l-4-14z"/><path fill="#ff925f" d="M40 8 20 28l4 14z"/>
+    </g>
+    <text class="word" x="146" y="120">Taskey</text>
+  </g>
+  <g class="intro" style="animation-delay:.2s">
+    <text class="lede" x="64" y="186">Describe a goal. Agents carry it out</text>
+    <text class="lede" x="64" y="216">on your Windows desktop.</text>
+  </g>
+  <g class="chip" style="animation-delay:0.50s"><rect x="64" y="262" width="129" height="34" rx="17"/><text x="128.3" y="284" text-anchor="middle">Desktop agent</text></g><g class="chip" style="animation-delay:0.62s"><rect x="203" y="262" width="129" height="34" rx="17"/><text x="266.9" y="284" text-anchor="middle">Browser agent</text></g><g class="chip" style="animation-delay:0.74s"><rect x="341" y="262" width="112" height="34" rx="17"/><text x="397.3" y="284" text-anchor="middle">Email agent</text></g><g class="chip" style="animation-delay:0.86s"><rect x="463" y="262" width="112" height="34" rx="17"/><text x="519.5" y="284" text-anchor="middle">Travel team</text></g>
+  <text class="meta intro" style="animation-delay:1s" x="64" y="352">Gemini  ·  freefall  ·  browser-harness  ·  FastAPI  ·  React</text>
+
+  <path id="orbit" class="orbit" d="M 635,210 a 215,135 0 1,1 430,0 a 215,135 0 1,1 -430,0"/>
+  <text class="core1" x="850" y="206" text-anchor="middle">The agentic loop</text>
+  <text class="core2" x="850" y="228" text-anchor="middle">runs until the goal is achieved</text>
+  
+    <g class="node" style="animation-delay:0.00s">
+      <circle class="halo" cx="635.0" cy="210.0" r="16" style="animation-delay:0.00s"/>
+      <circle class="dot" cx="635.0" cy="210.0" r="7" style="animation-delay:0.00s"/>
+      <text class="stage" x="605.0" y="214.0" text-anchor="end" style="animation-delay:0.00s">1 Understand</text>
+    </g>
+    <g class="node" style="animation-delay:1.50s">
+      <circle class="halo" cx="715.3" cy="104.8" r="16" style="animation-delay:1.50s"/>
+      <circle class="dot" cx="715.3" cy="104.8" r="7" style="animation-delay:1.50s"/>
+      <text class="stage" x="696.5" y="90.1" text-anchor="end" style="animation-delay:1.50s">2 Recall</text>
+    </g>
+    <g class="node" style="animation-delay:3.00s">
+      <circle class="halo" cx="850.0" cy="75.0" r="16" style="animation-delay:3.00s"/>
+      <circle class="dot" cx="850.0" cy="75.0" r="7" style="animation-delay:3.00s"/>
+      <text class="stage" x="850.0" y="55.0" text-anchor="middle" style="animation-delay:3.00s">3 Plan</text>
+    </g>
+    <g class="node" style="animation-delay:4.50s">
+      <circle class="halo" cx="984.7" cy="104.8" r="16" style="animation-delay:4.50s"/>
+      <circle class="dot" cx="984.7" cy="104.8" r="7" style="animation-delay:4.50s"/>
+      <text class="stage" x="1003.5" y="90.1" text-anchor="start" style="animation-delay:4.50s">4 Act</text>
+    </g>
+    <g class="node" style="animation-delay:6.00s">
+      <circle class="halo" cx="1065.0" cy="210.0" r="16" style="animation-delay:6.00s"/>
+      <circle class="dot" cx="1065.0" cy="210.0" r="7" style="animation-delay:6.00s"/>
+      <text class="stage" x="1095.0" y="214.0" text-anchor="start" style="animation-delay:6.00s">5 Monitor</text>
+    </g>
+    <g class="node" style="animation-delay:7.50s">
+      <circle class="halo" cx="984.7" cy="315.2" r="16" style="animation-delay:7.50s"/>
+      <circle class="dot" cx="984.7" cy="315.2" r="7" style="animation-delay:7.50s"/>
+      <text class="stage" x="1003.5" y="337.9" text-anchor="start" style="animation-delay:7.50s">6 Evaluate</text>
+    </g>
+    <g class="node" style="animation-delay:9.00s">
+      <circle class="halo" cx="850.0" cy="345.0" r="16" style="animation-delay:9.00s"/>
+      <circle class="dot" cx="850.0" cy="345.0" r="7" style="animation-delay:9.00s"/>
+      <text class="stage" x="850.0" y="373.0" text-anchor="middle" style="animation-delay:9.00s">7 Reflect</text>
+    </g>
+    <g class="node" style="animation-delay:10.50s">
+      <circle class="halo" cx="715.3" cy="315.2" r="16" style="animation-delay:10.50s"/>
+      <circle class="dot" cx="715.3" cy="315.2" r="7" style="animation-delay:10.50s"/>
+      <text class="stage" x="696.5" y="337.9" text-anchor="end" style="animation-delay:10.50s">8 Remember</text>
+    </g>
+  <g class="plane">
+    <polygon points="14,0 -10,-9 -5,1" fill="#fff6df"/><polygon points="14,0 -5,1 -3,9" fill="#ff925f"/>
+    <animateMotion dur="12s" repeatCount="indefinite" rotate="auto"><mpath href="#orbit"/></animateMotion>
+  </g>
+</svg>
